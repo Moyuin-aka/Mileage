@@ -3,5 +3,9 @@
   "identifier": "default",
   "description": "Default capability for the Mileage desktop client",
   "windows": ["main"],
-  "permissions": []
+  "permissions": [
+    "opener:default",
+    "updater:default",
+    "process:default"
+  ]
 }
