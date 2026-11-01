@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { ExpenseFormData, Item, ItemWithStats, DashboardStats, ItemFormData } from '@/types'
+import { ExpenseFormData, Item, ItemWithStats, DashboardStats, ItemFormData, RelationGroup } from '@/types'
 import { api } from '@/lib/api'
 import { computeItemStats } from '@/lib/calculations'
 import { MOCK_ITEMS } from '@/lib/mock'
@@ -30,6 +30,7 @@ function buildDashboardStats(items: Item[]): DashboardStats {
 
 export function useDashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [relations, setRelations] = useState<RelationGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -40,15 +41,25 @@ export function useDashboard() {
       if (USE_MOCK) {
         await delay(300)
         setStats(buildDashboardStats(MOCK_ITEMS))
+        setRelations([])
       } else {
-        try {
-          const data = await api.getDashboard()
-          setStats(data)
-        } catch {
+        // Relations are a separate, small payload: the dashboard needs them to
+        // fold children into their parent's card. A failure here must not blank
+        // the page, so it degrades to "everything is independent".
+        const [statsResult, relationsResult] = await Promise.allSettled([
+          api.getDashboard(),
+          api.listRelations(),
+        ])
+
+        if (statsResult.status === 'fulfilled') {
+          setStats(statsResult.value)
+        } else {
           // Fallback: fetch items and compute stats client-side
           const items = await api.getItems()
           setStats(buildDashboardStats(items))
         }
+
+        setRelations(relationsResult.status === 'fulfilled' ? relationsResult.value.groups : [])
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load')
@@ -59,7 +70,7 @@ export function useDashboard() {
 
   useEffect(() => { load() }, [load])
 
-  return { stats, loading, error, reload: load }
+  return { stats, relations, loading, error, reload: load }
 }
 
 export function useItem(id?: string) {

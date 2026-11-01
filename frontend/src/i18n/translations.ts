@@ -357,6 +357,19 @@ const zh = {
   'chart.rangeAll': '全程',
   'chart.forecast': '预计',
 
+  // Dashboard asset groups
+  'group.badge': '组合',
+  'group.memberCount': '{{count}} 件',
+  'group.parentDailyNote': '主体资产的日均成本',
+  'group.totalInvested': '累计投入',
+  'group.currentResidual': '当前残值',
+  'group.expand': '查看 {{count}} 件成员',
+  'group.collapse': '收起成员',
+  'group.roleParent': '主',
+  'group.roleChild': '附',
+  'group.statusActive': '使用中',
+  'group.statusRetired': '已退役',
+
   // Asset relations
   'relations.kicker': 'Setup',
   'relations.title': '关联资产',
@@ -828,6 +841,19 @@ const en: Record<TranslationKey, string> = {
   'chart.rangeCurrent': 'Recent',
   'chart.rangeAll': 'All',
   'chart.forecast': 'Projected',
+
+  // Dashboard asset groups
+  'group.badge': 'Setup',
+  'group.memberCount': '{{count}} items',
+  'group.parentDailyNote': "The primary asset's daily cost",
+  'group.totalInvested': 'Total invested',
+  'group.currentResidual': 'Current value',
+  'group.expand': 'Show {{count}} items',
+  'group.collapse': 'Hide items',
+  'group.roleParent': 'Main',
+  'group.roleChild': 'Add-on',
+  'group.statusActive': 'In use',
+  'group.statusRetired': 'Retired',
 
   // Asset relations
   'relations.kicker': 'Setup',
