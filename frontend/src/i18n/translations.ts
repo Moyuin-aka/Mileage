@@ -359,16 +359,17 @@ const zh = {
 
   // Dashboard asset groups
   'group.badge': '组合',
-  'group.memberCount': '{{count}} 件',
-  'group.parentDailyNote': '主体资产的日均成本',
-  'group.totalInvested': '累计投入',
-  'group.currentResidual': '当前残值',
+  'group.memberCount': '{{count}} 件关联设备',
+  'group.parentDailyNote': '主资产日均成本',
+  'group.totalInvested': '组合投入',
+  'group.currentResidual': '组合当前残值',
   'group.expand': '查看 {{count}} 件成员',
   'group.collapse': '收起成员',
   'group.roleParent': '主',
   'group.roleChild': '附',
   'group.statusActive': '使用中',
   'group.statusRetired': '已退役',
+  'group.noSummary': '组合汇总暂不可用',
 
   // Asset relations
   'relations.kicker': 'Setup',
@@ -844,16 +845,17 @@ const en: Record<TranslationKey, string> = {
 
   // Dashboard asset groups
   'group.badge': 'Setup',
-  'group.memberCount': '{{count}} items',
-  'group.parentDailyNote': "The primary asset's daily cost",
-  'group.totalInvested': 'Total invested',
-  'group.currentResidual': 'Current value',
+  'group.memberCount': '{{count}} linked',
+  'group.parentDailyNote': 'Main asset daily cost',
+  'group.totalInvested': 'Setup invested',
+  'group.currentResidual': 'Setup value',
   'group.expand': 'Show {{count}} items',
   'group.collapse': 'Hide items',
   'group.roleParent': 'Main',
   'group.roleChild': 'Add-on',
   'group.statusActive': 'In use',
   'group.statusRetired': 'Retired',
+  'group.noSummary': 'Setup totals unavailable',
 
   // Asset relations
   'relations.kicker': 'Setup',

@@ -1,5 +1,12 @@
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowRight, ChevronDown, Layers } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  CornerDownRight,
+  Layers,
+} from 'lucide-react'
 import type { ItemWithStats } from '@/types'
 import type { AssetGroup } from '@/lib/assetGroups'
 import { formatCNY, formatDailyCost } from '@/lib/calculations'
@@ -16,22 +23,25 @@ interface AssetGroupCardProps {
 /**
  * A parent asset plus its children, shown as one card on the dashboard.
  *
- * The hero number is the *parent's* daily cost, never a sum of members: their
- * holding periods differ, so adding per-day costs together would produce a
- * figure that means nothing. Setup totals (invested / current value) come from
- * the API and are safe to add because they are stock amounts, not rates.
+ * Deliberately as compact as a plain ItemCard: the main row is two columns
+ * (the parent's own daily cost on the left, setup invested on the right), the
+ * setup value lives in the footer, and expanding reveals only the children —
+ * the parent is already the title and the hero number.
+ *
+ * The hero number is never a sum of member daily costs: their holding periods
+ * differ, so adding per-day rates together produces a meaningless figure. Only
+ * stock amounts (invested, current value) are aggregated.
  */
 export function AssetGroupCard({ group, expanded, onToggle }: AssetGroupCardProps) {
   const navigate = useNavigate()
   const { t, categoryLabels } = useLanguage()
 
-  const { parent, members, summary } = group
-  const memberCount = members.length
+  const { parent, children, summary } = group
 
   return (
     <div
       className={cn(
-        'w-full rounded-xl border transition-all duration-150 animate-fade-in',
+        'flex w-full flex-col rounded-xl border transition-all duration-150 animate-fade-in',
         'bg-surface-2 hover:bg-surface-3/80',
         parent.is_overdue
           ? 'border-warn-border hover:border-warn'
@@ -40,14 +50,14 @@ export function AssetGroupCard({ group, expanded, onToggle }: AssetGroupCardProp
       )}
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 mb-4">
+      <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <button
             type="button"
             onClick={() => navigate(`/item/${parent.id}`)}
             className="block max-w-full text-left"
           >
-            <h3 className="font-serif text-primary text-base leading-snug truncate">
+            <h3 className="truncate font-serif text-base leading-snug text-primary">
               {parent.name}
             </h3>
           </button>
@@ -55,145 +65,122 @@ export function AssetGroupCard({ group, expanded, onToggle }: AssetGroupCardProp
             <CategoryBadge category={parent.category} label={categoryLabels[parent.category]} />
             <span className="inline-flex items-center gap-1 rounded-full border border-accent-muted bg-accent-bg px-2 py-0.5 text-2xs font-medium text-accent">
               <Layers className="h-2.5 w-2.5" />
-              {t('group.badge')} · {t('group.memberCount', { count: memberCount })}
+              {t('group.memberCount', { count: children.length })}
             </span>
+            {parent.is_overdue && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-warn-border bg-warn-bg px-2 py-0.5 text-2xs font-medium text-warn">
+                <AlertTriangle className="h-2.5 w-2.5" />
+                {t('item.overdue')}
+              </span>
+            )}
           </div>
         </div>
 
-        {parent.is_overdue && (
-          <span className="flex shrink-0 items-center gap-1 rounded-full border border-warn-border bg-warn-bg px-2 py-1 text-2xs font-medium text-warn">
-            <AlertTriangle className="h-2.5 w-2.5" />
-            {t('item.overdue')}
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-label={expanded ? t('group.collapse') : t('group.expand', { count: children.length })}
+          className="-m-1 shrink-0 rounded-md p-1 text-muted transition-colors hover:text-primary"
+        >
+          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
       </div>
 
-      {/* Hero: the parent's own daily cost */}
-      <div className="mb-4">
-        <p className="mb-1 text-2xs uppercase tracking-widest text-muted">{t('item.dailyCost')}</p>
-        <div className="flex items-baseline gap-1.5">
-          <span className="font-mono text-3xl font-bold leading-none text-accent">
-            {formatDailyCost(parent.daily_cost)}
-          </span>
-          <span className="text-sm text-muted">{t('item.perDay')}</span>
+      {/* Main row: parent daily cost | setup invested */}
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-2xs text-muted">{t('group.parentDailyNote')}</p>
+          <div className="mt-0.5 flex items-baseline gap-1">
+            <span className="font-mono text-3xl font-bold leading-none text-accent">
+              {formatDailyCost(parent.daily_cost)}
+            </span>
+            <span className="text-sm text-muted">{t('item.perDay')}</span>
+          </div>
         </div>
-        <p className="mt-1 text-2xs text-muted">{t('group.parentDailyNote')}</p>
-      </div>
 
-      {/* Setup totals — stock amounts, safe to sum */}
-      {summary && (
-        <div className="mb-3 grid grid-cols-2 gap-1.5">
-          <div className="min-w-0 rounded-lg border border-app-border bg-surface/40 px-2 py-1.5">
-            <p className="truncate text-2xs text-muted">{t('group.totalInvested')}</p>
-            <p className="mt-0.5 whitespace-nowrap font-mono text-sm font-semibold text-primary">
+        {summary && (
+          <div className="min-w-0 shrink-0 text-right">
+            <p className="text-2xs text-muted">{t('group.totalInvested')}</p>
+            <p className="mt-0.5 whitespace-nowrap font-mono text-2xl font-bold leading-none text-primary">
               {formatCNY(summary.total_invested, 0)}
             </p>
           </div>
-          <div className="min-w-0 rounded-lg border border-app-border bg-surface/40 px-2 py-1.5">
-            <p className="truncate text-2xs text-muted">{t('group.currentResidual')}</p>
-            <p className="mt-0.5 whitespace-nowrap font-mono text-sm font-semibold text-primary">
-              {formatCNY(summary.current_residual, 0)}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Footer stats */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-        <div className="text-muted">
-          {t('item.usedDays')}{' '}
-          <span className="font-medium tabular-nums text-secondary">{parent.days_owned}</span>{' '}
-          {t('item.days')}
-        </div>
-        <div className="text-muted">
-          {t('item.purchased')}{' '}
-          <span className="tabular-nums text-muted">{formatCNY(parent.purchase_price, 0)}</span>
-        </div>
+        )}
       </div>
 
-      {/* Expand toggle */}
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="mt-3 flex w-full items-center justify-between gap-2 rounded-lg border border-app-border bg-surface/40 px-3 py-2 text-xs text-secondary transition-colors hover:bg-surface-3 hover:text-primary"
-      >
-        <span className="min-w-0 truncate">
-          {expanded
-            ? t('group.collapse')
-            : t('group.expand', { count: memberCount })}
-        </span>
-        <ChevronDown
-          className={cn(
-            'h-3.5 w-3.5 shrink-0 transition-transform',
-            expanded && 'rotate-180',
+      {/* Expanded children */}
+      {expanded && children.length > 0 && (
+        <>
+          <div className="mb-3 h-px bg-app-border" />
+          <ul className="space-y-0.5">
+            {children.map(child => (
+              <ChildRow
+                key={child.id}
+                child={child}
+                onOpen={() => navigate(`/item/${child.id}`)}
+              />
+            ))}
+          </ul>
+          {summary && summary.unknown_value_count > 0 && (
+            <p className="mt-2 text-2xs leading-relaxed text-muted">
+              {t('relations.unknownValue', { count: summary.unknown_value_count })}
+            </p>
           )}
-        />
-      </button>
-
-      {/* Members */}
-      {expanded && (
-        <ul className="mt-2 space-y-1.5">
-          {members.map(member => (
-            <MemberRow
-              key={member.id}
-              member={member}
-              isParent={member.id === parent.id}
-              onOpen={() => navigate(`/item/${member.id}`)}
-            />
-          ))}
-        </ul>
+        </>
       )}
 
-      {expanded && summary && summary.unknown_value_count > 0 && (
-        <p className="mt-2 text-2xs leading-relaxed text-muted">
-          {t('relations.unknownValue', { count: summary.unknown_value_count })}
-        </p>
-      )}
+      {/* Footer */}
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-app-border pt-3 text-2xs text-muted">
+        <span className="min-w-0 truncate">
+          {summary
+            ? `${t('group.currentResidual')} ${formatCNY(summary.current_residual, 0)}`
+            : t('group.noSummary')}
+        </span>
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex shrink-0 items-center gap-1 text-muted transition-colors hover:text-primary"
+        >
+          {expanded ? t('group.collapse') : t('group.expand', { count: children.length })}
+          {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+        </button>
+      </div>
     </div>
   )
 }
 
-function MemberRow({
-  member,
-  isParent,
-  onOpen,
-}: {
-  member: ItemWithStats
-  isParent: boolean
-  onOpen: () => void
-}) {
+function ChildRow({ child, onOpen }: { child: ItemWithStats; onOpen: () => void }) {
   const { t } = useLanguage()
-  const sold = member.status === 'sold'
+  const sold = child.status === 'sold'
 
   return (
     <li>
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border border-app-border bg-surface/40 px-3 py-2 text-left transition-colors hover:bg-surface-3"
+        className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left transition-colors hover:bg-surface-3"
       >
+        <CornerDownRight className="h-3 w-3 shrink-0 text-muted/70" />
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
-            <span className="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-2xs text-muted">
-              {isParent ? t('group.roleParent') : t('group.roleChild')}
-            </span>
-            <span className="truncate text-sm text-secondary">{member.name}</span>
-          </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-2xs text-muted">
+          <span className="block truncate text-sm text-secondary">{child.name}</span>
+          <span className="mt-0.5 block text-2xs text-muted">
             {sold ? (
-              <span className="text-info">{t('relations.soldFor', { amount: formatCNY(member.sold_price ?? 0, 0) })}</span>
+              <span className="text-info">
+                {t('relations.soldFor', { amount: formatCNY(child.sold_price ?? 0, 0) })}
+              </span>
             ) : (
               <>
-                <span>{member.status === 'retired' ? t('group.statusRetired') : t('group.statusActive')}</span>
-                <span>·</span>
-                <span className="font-mono text-primary">{formatDailyCost(member.daily_cost)}</span>
-                <span>{t('detail.perDay')}</span>
+                {child.status === 'retired' ? t('group.statusRetired') : t('group.statusActive')}
+                {' · '}
+                <span className="font-mono text-primary">{formatDailyCost(child.daily_cost)}</span>
+                {' '}
+                {t('detail.perDay')}
               </>
             )}
           </span>
         </span>
-        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted" />
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
       </button>
     </li>
   )
