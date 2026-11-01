@@ -24,14 +24,53 @@ import { useLanguage } from '@/i18n'
 import { useTheme } from '@/theme'
 import { isTauriRuntime } from '@/lib/connection'
 import { useUpdateChecker } from '@/hooks/useUpdateChecker'
+import { installPendingUpdate } from '@/lib/updater'
+import { openExternal } from '@/lib/openExternal'
 
 export function Sidebar() {
   const navigate = useNavigate()
   const { t, toggleLanguage } = useLanguage()
   const { theme, toggleTheme } = useTheme()
   const [fxOpen, setFxOpen] = useState(false)
+  const [installing, setInstalling] = useState(false)
+  const [installPct, setInstallPct] = useState<number | null>(null)
+  const [linkCopied, setLinkCopied] = useState(false)
   const isTauri = isTauriRuntime()
   const { state: updateState, info: updateInfo, check: checkUpdate } = useUpdateChecker()
+
+  /**
+   * Desktop: download and install in place, then relaunch (this never returns).
+   * Browser: no installer available, so hand the link to the system browser and
+   * fall back to copying it if that is blocked.
+   */
+  async function handleUpdate() {
+    if (!updateInfo) return
+
+    if (!updateInfo.canInstall) {
+      const result = await openExternal(updateInfo.releaseUrl)
+      if (result === 'copied') {
+        setLinkCopied(true)
+        setTimeout(() => setLinkCopied(false), 2500)
+      }
+      return
+    }
+
+    setInstalling(true)
+    setInstallPct(null)
+    try {
+      await installPendingUpdate(progress => {
+        setInstallPct(
+          progress.total && progress.total > 0
+            ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100))
+            : null,
+        )
+      })
+      // installPendingUpdate() relaunches the app on success.
+    } catch {
+      setInstalling(false)
+      setInstallPct(null)
+    }
+  }
 
   const navItems = [
     { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -132,14 +171,25 @@ export function Sidebar() {
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent-bg border border-accent-muted">
               <ArrowUpCircle className="h-4 w-4 text-accent shrink-0" />
               <span className="text-xs text-accent flex-1 min-w-0 truncate">
-                {t('update.available')} v{updateInfo.latest}
+                {installing
+                  ? (installPct == null
+                      ? t('update.installing')
+                      : t('update.installingPct', { pct: installPct }))
+                  : `${t('update.available')} v${updateInfo.latest}`}
               </span>
               <button
                 type="button"
-                onClick={() => window.open(updateInfo.releaseUrl, '_blank')}
-                className="text-2xs text-accent font-medium hover:underline shrink-0"
+                onClick={() => void handleUpdate()}
+                disabled={installing}
+                className="text-2xs text-accent font-medium hover:underline shrink-0 disabled:opacity-60"
               >
-                {t('update.download')}
+                {installing
+                  ? '…'
+                  : linkCopied
+                    ? t('update.copied')
+                    : updateInfo.canInstall
+                      ? t('update.install')
+                      : t('update.download')}
               </button>
             </div>
           ) : (

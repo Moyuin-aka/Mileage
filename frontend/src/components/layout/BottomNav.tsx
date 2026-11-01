@@ -21,6 +21,7 @@ import { useTheme } from '@/theme'
 import { useState } from 'react'
 import { isTauriRuntime } from '@/lib/connection'
 import { useUpdateChecker } from '@/hooks/useUpdateChecker'
+import { openExternal } from '@/lib/openExternal'
 
 export function BottomNav() {
   const navigate = useNavigate()
@@ -131,7 +132,7 @@ export function BottomNav() {
                   <DropdownMenu.Item
                     onSelect={() => {
                       if (updateState === 'update-available' && updateInfo) {
-                        window.open(updateInfo.releaseUrl, '_blank')
+                        void openExternal(updateInfo.releaseUrl)
                       } else {
                         checkUpdate()
                       }
