@@ -58,9 +58,10 @@ export function generateCostTrend(
   item: Item,
   futureDays = 0,
   maxPoints = 120,
+  asOf: Date = new Date(),
 ): CostTrendPoint[] {
   const purchaseDate = new Date(item.purchase_date)
-  const today = new Date()
+  const today = asOf
   const totalDays = Math.max(1, differenceInDays(today, purchaseDate)) + futureDays
 
   const expenseTotal =
@@ -69,7 +70,13 @@ export function generateCostTrend(
       expense.counts_in_cost ? sum + expense.amount : sum
     ), 0) ??
     0
-  const netCost = Math.max(0, item.purchase_price + expenseTotal - (item.residual_value ?? 0))
+  // Mirror computeItemStats: a sold item's real residual is what it actually
+  // sold for, not the estimated residual_value.
+  const recoveredValue =
+    item.status === 'sold' && item.sold_price != null
+      ? item.sold_price
+      : (item.residual_value ?? 0)
+  const netCost = Math.max(0, item.purchase_price + expenseTotal - recoveredValue)
 
   const step = Math.max(1, Math.floor(totalDays / maxPoints))
   const points: CostTrendPoint[] = []

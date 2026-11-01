@@ -22,6 +22,8 @@ interface CostTrendChartProps {
   todayDay?: number
   compareData?: CostTrendPoint[]
   compareLabel?: string
+  /** When set, the curve after this day is drawn dashed as a forecast. */
+  forecastFromDay?: number
   referenceBand?: {
     min: number
     max: number
@@ -36,9 +38,11 @@ function CustomTooltip({
 }: TooltipProps<number, string> & { compareLabel?: string }) {
   const { t } = useLanguage()
   if (!active || !payload?.length) return null
-  const main = payload.find(p => p.dataKey === 'daily_cost')
+  const main = payload.find(p => p.dataKey === 'actual_cost')
+    ?? payload.find(p => p.dataKey === 'forecast_cost')
   const compare = payload.find(p => p.dataKey === 'compare_cost')
   const day = payload[0]?.payload?.day
+  const isForecast = main?.dataKey === 'forecast_cost'
 
   return (
     <div className="rounded-xl border border-app-border bg-surface-2/95 backdrop-blur px-4 py-3 shadow-xl text-sm">
@@ -47,6 +51,11 @@ function CustomTooltip({
       </p>
       {main && (
         <p className="text-accent font-mono font-semibold">
+          {isForecast && (
+            <span className="mr-1 rounded bg-surface-3 px-1.5 py-0.5 text-2xs font-normal text-muted">
+              {t('chart.forecast')}
+            </span>
+          )}
           {formatCNY(main.value as number)} {t('chart.perDay')}
         </p>
       )}
@@ -64,6 +73,7 @@ export function CostTrendChart({
   todayDay,
   compareData,
   compareLabel,
+  forecastFromDay,
   referenceBand,
 }: CostTrendChartProps) {
   const { t } = useLanguage()
@@ -84,14 +94,41 @@ export function CostTrendChart({
 
   const allMerged = data.map(pt => {
     const cmp = compareData?.find(c => c.day === pt.day)
-    return { ...pt, compare_cost: cmp?.daily_cost }
+    const isFuture = forecastFromDay != null && pt.day > forecastFromDay
+    const isForecastStart = forecastFromDay != null && pt.day === forecastFromDay
+    return {
+      ...pt,
+      compare_cost: cmp?.daily_cost,
+      // actual_cost stops at today, forecast_cost continues from today (so the
+      // two lines join without a gap). Both fall back to the plain curve when
+      // no forecast split is requested.
+      actual_cost: isFuture ? null : pt.daily_cost,
+      forecast_cost: isForecastStart || isFuture ? pt.daily_cost : null,
+      span_cost: pt.daily_cost,
+    }
   })
   const merged = allMerged.filter(pt => pt.day >= rangeStart && pt.day <= rangeEnd)
 
   const referenceValues = referenceBand ? [referenceBand.min, referenceBand.max] : []
   const compareValues = merged.flatMap(pt => pt.compare_cost != null ? [pt.compare_cost] : [])
-  const minCost = Math.min(...merged.map(d => d.daily_cost), ...compareValues, ...referenceValues)
-  const maxCost = Math.max(...merged.map(d => d.daily_cost), ...compareValues, ...referenceValues)
+  const finiteCosts = merged.map(d => d.span_cost).filter(v => Number.isFinite(v))
+  const minCost = Math.min(...finiteCosts, ...compareValues, ...referenceValues)
+  const maxCost = Math.max(...finiteCosts, ...compareValues, ...referenceValues)
+
+  // Daily cost follows netCost / day, so on a linear axis the first few days eat
+  // all the vertical space and the interesting tail is squashed flat against the
+  // x-axis. When the range spans more than an order of magnitude, switch to a log
+  // axis — there the decay becomes a clean straight slope.
+  const useLogScale = minCost > 0 && maxCost / minCost > 20
+  const yDomain: [number, number] = useLogScale
+    ? [minCost * 0.9, maxCost * 1.1]
+    : [minCost * 0.8, maxCost * 1.05]
+  // Recharts' automatic log ticks land on odd steps (4000 / 400 / 40); a plain
+  // 1-2-5 ladder is far easier to read.
+  const logTicks = useLogScale
+    ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000]
+        .filter(tick => tick >= yDomain[0] && tick <= yDomain[1])
+    : undefined
 
   const presets: Array<{ key: RangePreset; label: string; show: boolean }> = [
     { key: 'early', label: t('chart.rangeEarly'), show: hasEarlyRange },
@@ -140,8 +177,11 @@ export function CostTrendChart({
             tick={{ fill: 'rgb(var(--color-muted))', fontSize: 11 }}
             tickLine={false}
             axisLine={false}
-            tickFormatter={v => `¥${v.toFixed(0)}`}
-            domain={[minCost * 0.8, maxCost * 1.05]}
+            tickFormatter={v => (v >= 10 ? `¥${Math.round(v)}` : `¥${Number(v).toFixed(1)}`)}
+            scale={useLogScale ? 'log' : 'linear'}
+            domain={yDomain}
+            ticks={logTicks}
+            allowDataOverflow
             width={48}
           />
           <Tooltip content={<CustomTooltip compareLabel={compareLabel} />} />
@@ -181,12 +221,27 @@ export function CostTrendChart({
 
           <Line
             type="monotone"
-            dataKey="daily_cost"
+            dataKey="actual_cost"
             stroke="rgb(var(--color-accent))"
             strokeWidth={2}
             dot={false}
             activeDot={{ r: 4, fill: 'rgb(var(--color-accent))', strokeWidth: 0 }}
+            connectNulls={false}
           />
+
+          {forecastFromDay != null && (
+            <Line
+              type="monotone"
+              dataKey="forecast_cost"
+              stroke="rgb(var(--color-accent))"
+              strokeWidth={2}
+              strokeDasharray="5 4"
+              strokeOpacity={0.5}
+              dot={false}
+              activeDot={{ r: 4, fill: 'rgb(var(--color-accent))', strokeWidth: 0 }}
+              connectNulls={false}
+            />
+          )}
 
           {compareData && (
             <Line

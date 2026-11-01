@@ -39,6 +39,7 @@ import {
   inferSalvageProfile,
 } from '@/lib/dynamicSalvage'
 import { ComparisonCalculator } from '@/components/items/ComparisonCalculator'
+import { CostTrajectoryPanel } from '@/components/items/CostTrajectoryPanel'
 import { CollapsibleSection } from '@/components/items/CollapsibleSection'
 import { Button } from '@/components/ui/button'
 import {
@@ -344,6 +345,8 @@ export function ItemDetail() {
           </div>
         </div>
       </section>
+
+      <CostTrajectoryPanel item={item} />
 
       <section className="grid gap-2 sm:grid-cols-3">
         <KeyMetric

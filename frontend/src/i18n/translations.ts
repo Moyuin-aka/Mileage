@@ -351,6 +351,17 @@ const zh = {
   'chart.rangeEarly': '早期',
   'chart.rangeCurrent': '近况',
   'chart.rangeAll': '全程',
+  'chart.forecast': '预计',
+
+  // Cost trajectory
+  'trajectory.kicker': 'Daily cost curve',
+  'trajectory.title': '成本轨迹',
+  'trajectory.held': '已持有 {{days}} 天',
+  'trajectory.next': '再 {{days}} 天 → {{cost}}/天',
+  'trajectory.milestones': '里程碑',
+  'trajectory.eta': '预计 {{date}}',
+  'trajectory.settled': '已经回本，日均成本为零',
+  'trajectory.note': '虚线是按当前净成本推算的持有预测，不含未来新增的维修等费用。',
 
   // Comparison calculator
   'calc.title': '换购对比计算器',
@@ -775,6 +786,17 @@ const en: Record<TranslationKey, string> = {
   'chart.rangeEarly': 'Early',
   'chart.rangeCurrent': 'Recent',
   'chart.rangeAll': 'All',
+  'chart.forecast': 'Projected',
+
+  // Cost trajectory
+  'trajectory.kicker': 'Daily cost curve',
+  'trajectory.title': 'Daily cost over time',
+  'trajectory.held': '{{days}} days in',
+  'trajectory.next': 'in {{days}} days → {{cost}}/day',
+  'trajectory.milestones': 'Milestones',
+  'trajectory.eta': 'est. {{date}}',
+  'trajectory.settled': 'Fully paid back — daily cost is zero',
+  'trajectory.note': 'Dashed line projects the average from the current net cost; future repairs are not included.',
 
   // Comparison calculator
   'calc.title': 'Upgrade Comparison',
