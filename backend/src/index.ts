@@ -10,6 +10,7 @@ import { convertFx, normalizeFxInput } from './fx.js'
 import { runMigrations } from './migrations.js'
 import { isUploadedImage, parseOrderImage, shutdownOcrWorker, warmOcrWorker } from './ocr.js'
 import { computeItemStats, generateCostTrend, todayDateOnly } from './stats.js'
+import { getRelationView, setParent, summarizePortfolio } from './relations.js'
 import {
   normalizeExpenseInput,
   normalizeItemInput,
@@ -92,12 +93,18 @@ app.get('/api/auth/session', c => {
 
 app.get('/api/items', async c => {
   const status = c.req.query('status')
+  const search = c.req.query('search')?.trim()
   const params: unknown[] = []
-  let where = 'deleted_at IS NULL'
+  let where = 'i.deleted_at IS NULL'
 
   if (status) {
     params.push(status)
-    where += ` AND status = $${params.length}`
+    where += ` AND i.status = $${params.length}`
+  }
+
+  if (search) {
+    params.push(`%${search}%`)
+    where += ` AND i.name ILIKE $${params.length}`
   }
 
   const result = await pool.query(
@@ -105,6 +112,72 @@ app.get('/api/items', async c => {
     params,
   )
 
+  return c.json(result.rows.map(mapItem))
+})
+
+/**
+ * Assets that could become children of `for`.
+ *
+ * Already-claimed assets are filtered out server-side: an asset that has a
+ * parent cannot take another, and an asset that already has children cannot
+ * become a child itself (one level only).
+ */
+/**
+ * Assets that could become this asset's parent.
+ *
+ * A parent may already own children (that is the point), but it cannot itself
+ * be a child — that would create a second level.
+ */
+app.get('/api/items/parent-candidates', async c => {
+  // `for` is optional: the create form asks for a setup before the asset has
+  // an id yet, and at that point there is nothing to exclude.
+  const forId = c.req.query('for')?.trim()
+  const search = c.req.query('search')?.trim()
+
+  const params: unknown[] = []
+  let where = `i.deleted_at IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM asset_relations r
+      WHERE r.child_item_id = i.id AND r.detached_at IS NULL
+    )`
+
+  if (forId) {
+    params.push(forId)
+    where += ` AND i.id <> $1`
+  }
+
+  if (search) {
+    params.push(`%${search}%`)
+    where += ` AND i.name ILIKE $${params.length}`
+  }
+
+  const result = await pool.query(`${itemSelectSql(where)} LIMIT 50`, params)
+  return c.json(result.rows.map(mapItem))
+})
+
+app.get('/api/items/linkable', async c => {
+  const forId = c.req.query('for')
+  const search = c.req.query('search')?.trim()
+  if (!forId) throw new ValidationError(['Query parameter "for" is required'])
+
+  const params: unknown[] = [forId]
+  let where = `i.deleted_at IS NULL
+    AND i.id <> $1
+    AND NOT EXISTS (
+      SELECT 1 FROM asset_relations r
+      WHERE r.child_item_id = i.id AND r.detached_at IS NULL
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM asset_relations r
+      WHERE r.parent_item_id = i.id AND r.detached_at IS NULL
+    )`
+
+  if (search) {
+    params.push(`%${search}%`)
+    where += ` AND i.name ILIKE $${params.length}`
+  }
+
+  const result = await pool.query(`${itemSelectSql(where)} LIMIT 50`, params)
   return c.json(result.rows.map(mapItem))
 })
 
@@ -210,6 +283,72 @@ app.patch('/api/items/:id/sell', async c => {
   )
   const item = await updateItem(existing.id, input)
   return c.json(item)
+})
+
+/**
+ * The parent, the children, and the whole setup this asset belongs to.
+ *
+ * `portfolio` is always resolved from the root of the tree, so opening the lens
+ * and opening the camera body report the same aggregates. Aggregates are
+ * derived from each member's own stats — nothing is stored on the relation.
+ */
+app.get('/api/items/:id/relations', async c => {
+  const item = await findItem(c.req.param('id'))
+  if (!item) return c.json({ error: 'Item not found' }, 404)
+
+  const view = await getRelationView(item.id)
+
+  // Walk to the root: if this asset is a child, its setup is the parent's.
+  const rootId = view.parent_id ?? item.id
+  const root = rootId === item.id ? item : await findItem(rootId)
+  if (!root) return c.json({ error: 'Parent asset not found' }, 404)
+
+  const rootView = rootId === item.id ? view : await getRelationView(rootId)
+  const memberIds = [root.id, ...rootView.child_ids]
+  const memberResult = await pool.query(
+    itemSelectSql('i.id = ANY($1::uuid[]) AND i.deleted_at IS NULL'),
+    [memberIds],
+  )
+  const memberById = new Map(memberResult.rows.map(row => {
+    const mapped = mapItem(row)
+    return [mapped.id, computeItemStats(mapped)] as const
+  }))
+
+  const members = memberIds
+    .map(id => memberById.get(id))
+    .filter((member): member is NonNullable<typeof member> => Boolean(member))
+
+  const children = view.child_ids
+    .map(id => memberById.get(id))
+    .filter((child): child is NonNullable<typeof child> => Boolean(child))
+
+  const parent = view.parent_id ? memberById.get(view.parent_id) ?? null : null
+
+  return c.json({
+    parent,
+    children,
+    portfolio: {
+      root_id: root.id,
+      members,
+      summary: summarizePortfolio(members),
+    },
+  })
+})
+
+/**
+ * Link, transfer or unlink this asset's parent in one atomic operation.
+ * Body: { parent_id: string | null }.
+ */
+app.put('/api/items/:id/parent', async c => {
+  const body = await readJson<{ parent_id?: string | null }>(c)
+  const parentId = body.parent_id ?? null
+
+  if (parentId !== null && typeof parentId !== 'string') {
+    throw new ValidationError(['parent_id must be a string or null'])
+  }
+
+  await setParent(c.req.param('id'), parentId)
+  return c.body(null, 204)
 })
 
 app.get('/api/stats/dashboard', async c => {
@@ -415,11 +554,16 @@ async function insertItem(input: NormalizedItemInput) {
        sold_at,
        sold_price,
        notes,
-       image_url
+       image_url,
+       -- Same rule migration 006 used to backfill existing rows, applied to new
+       -- ones. Without this every new asset keeps the column default 'unknown',
+       -- which resolveValue() treats as "no estimate" and reports the full
+       -- purchase price as lost on day one.
+       valuation_mode
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
      RETURNING *`,
-    inputValues(input),
+    [...inputValues(input), valuationModeFor(input)],
   )
   return mapItem(result.rows[0])
 }
@@ -483,12 +627,26 @@ async function updateItem(id: string, input: NormalizedItemInput) {
        sold_at = $19,
        sold_price = $20,
        notes = $21,
-       image_url = $22
+       image_url = $22,
+       -- Keep the valuation mode in step with the data it describes: an
+       -- explicit residual means manual, an electronic item without one falls
+       -- back to the depreciation curve.
+       valuation_mode = $23
      WHERE id = $1 AND deleted_at IS NULL
      RETURNING *`,
-    [id, ...inputValues(input)],
+    [id, ...inputValues(input), valuationModeFor(input)],
   )
   return mapItem(result.rows[0])
+}
+
+/**
+ * Which valuation rule applies to an item, mirroring the logic in
+ * resolveValue(): an explicit residual means manual, an electronic item with
+ * none falls back to the depreciation curve, everything else stays unknown.
+ */
+function valuationModeFor(input: NormalizedItemInput): string {
+  if (input.residual_value != null) return 'manual'
+  return input.category === 'electronics' ? 'depreciation' : 'unknown'
 }
 
 function inputValues(input: NormalizedItemInput) {

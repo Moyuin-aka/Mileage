@@ -91,6 +91,38 @@ export interface CostTrendPoint {
   daily_cost: number
 }
 
+/**
+ * Aggregates for an asset and its children. Every figure is derived from the
+ * members' own stats — the parent/child link itself stores no money.
+ */
+export interface PortfolioSummary {
+  member_count: number
+  /** Sum of every member's purchase price plus its cost-bearing expenses. */
+  total_invested: number
+  /** Residual value of members still owned; sold members contribute 0. */
+  current_residual: number
+  /** What members that were sold actually brought back. */
+  actual_recovered: number
+  /** total_invested - current_residual - actual_recovered. */
+  net_holding_cost: number
+  /** Earliest purchase → latest end, in days. Reference only, not a divisor. */
+  days_span: number
+  /** Members with no way to estimate value; excluded from current_residual. */
+  unknown_value_count: number
+}
+
+export interface ItemRelations {
+  /** This asset's parent, if it is itself a child. */
+  parent: ItemWithStats | null
+  /** This asset's children. */
+  children: ItemWithStats[]
+  portfolio: {
+    root_id: string
+    members: ItemWithStats[]
+    summary: PortfolioSummary
+  }
+}
+
 /** Form shape used by add/edit forms */
 export type ItemFormData = Omit<
   Item,

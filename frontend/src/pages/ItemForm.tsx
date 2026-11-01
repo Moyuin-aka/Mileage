@@ -10,11 +10,13 @@ import {
   OcrCandidate,
   OcrParseResult,
   SalvageProfile,
+  Item,
 } from '@/types'
 import { useItem, useItemMutations } from '@/hooks/useItems'
 import { api } from '@/lib/api'
 import { formatCurrencyAmount, moneyPrefix, MONEY_CURRENCIES } from '@/lib/currency'
 import { SALVAGE_PROFILE_RATES } from '@/lib/dynamicSalvage'
+import { AssetPicker } from '@/components/items/AssetPicker'
 import { Button } from '@/components/ui/button'
 import { Input, Textarea } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -79,7 +81,9 @@ export function ItemForm() {
   const isEditing = Boolean(id)
 
   const { item, loading: itemLoading } = useItem(id)
-  const mutations = useItemMutations(() => navigate(isEditing ? `/item/${id}` : '/'))
+  // Navigation is handled in handleSubmit: when the user picked a setup we must
+  // create the relation before leaving, otherwise the redirect races the link.
+  const mutations = useItemMutations()
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [form, setForm] = useState<ItemFormData>(DEFAULTS)
@@ -91,6 +95,12 @@ export function ItemForm() {
   const [fxLoading, setFxLoading] = useState(false)
   const [fxError, setFxError] = useState('')
   const [fxResult, setFxResult] = useState<FxConversionResult | null>(null)
+  const [setupPick, setSetupPick] = useState<Item | null>(null)
+  const [setupPickerOpen, setSetupPickerOpen] = useState(false)
+  const [setupQuery, setSetupQuery] = useState('')
+  const [setupCandidates, setSetupCandidates] = useState<Item[]>([])
+  const [setupSearching, setSetupSearching] = useState(false)
+  const setupDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     if (isEditing && item) {
@@ -221,6 +231,33 @@ export function ItemForm() {
     }
   }
 
+  async function searchSetups(text: string) {
+    setSetupSearching(true)
+    try {
+      setSetupCandidates(await api.listParentCandidates(id ?? '', text))
+    } catch {
+      setSetupCandidates([])
+    } finally {
+      setSetupSearching(false)
+    }
+  }
+
+  function openSetupPicker() {
+    setSetupPickerOpen(true)
+    setSetupQuery('')
+    void searchSetups('')
+  }
+
+  useEffect(() => {
+    if (!setupPickerOpen) return
+    if (setupDebounceRef.current) clearTimeout(setupDebounceRef.current)
+    setupDebounceRef.current = setTimeout(() => { void searchSetups(setupQuery) }, 250)
+    return () => {
+      if (setupDebounceRef.current) clearTimeout(setupDebounceRef.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setupQuery, setupPickerOpen])
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) return
@@ -247,10 +284,26 @@ export function ItemForm() {
     }
 
     if (isEditing && id) {
-      await mutations.updateItem(id, payload)
-    } else {
-      await mutations.createItem(payload)
+      const updated = await mutations.updateItem(id, payload)
+      if (updated) navigate(`/item/${id}`)
+      return
     }
+
+    const created = await mutations.createItem(payload)
+    if (!created) return
+
+    if (setupPick) {
+      // The asset already exists at this point. A failed link must not swallow
+      // the creation, so report it and still land on the new asset.
+      try {
+        await api.setParent(created.id, setupPick.id)
+      } catch {
+        navigate(`/item/${created.id}`)
+        return
+      }
+    }
+
+    navigate(`/item/${created.id}`)
   }
 
   if (isEditing && itemLoading) {
@@ -325,7 +378,7 @@ export function ItemForm() {
             </Select>
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('form.purchasePrice')} required>
               <Input
                 type="number"
@@ -377,7 +430,7 @@ export function ItemForm() {
 
             {form.purchase_currency !== 'CNY' && (
               <div className="mt-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="purchase-original-amount">{t('form.originalAmount')}</Label>
                     <Input
@@ -448,7 +501,7 @@ export function ItemForm() {
         <section className="space-y-4">
           <SectionTitle>{t('form.sectionOptional')}</SectionTitle>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('form.expectedYears')}>
               <Input
                 type="number"
@@ -610,6 +663,32 @@ export function ItemForm() {
               onChange={e => set('notes', e.target.value)}
             />
           </Field>
+
+          {!isEditing && (
+            <Field label={t('form.setupOptional')}>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openSetupPicker}
+                  className="inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-app-border bg-surface px-3 py-2 text-left text-sm text-secondary transition-colors hover:bg-surface-3 hover:text-primary"
+                >
+                  <span className="truncate">
+                    {setupPick ? setupPick.name : t('form.setupPlaceholder')}
+                  </span>
+                </button>
+                {setupPick && (
+                  <button
+                    type="button"
+                    onClick={() => setSetupPick(null)}
+                    className="shrink-0 rounded-md border border-app-border px-2.5 py-2 text-2xs text-muted transition-colors hover:text-warn"
+                  >
+                    {t('relations.cancel')}
+                  </button>
+                )}
+              </div>
+              <p className="mt-1.5 text-2xs leading-relaxed text-muted">{t('form.setupHint')}</p>
+            </Field>
+          )}
         </section>
 
         <input
@@ -767,6 +846,20 @@ export function ItemForm() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {setupPickerOpen && (
+          <AssetPicker
+            title={t('relations.pickerParentTitle')}
+            hint={t('relations.pickerParentHint')}
+            query={setupQuery}
+            candidates={setupCandidates}
+            searching={setupSearching}
+            busy={mutations.saving}
+            onQueryChange={setSetupQuery}
+            onPick={candidate => { setSetupPick(candidate); setSetupPickerOpen(false) }}
+            onClose={() => setSetupPickerOpen(false)}
+          />
+        )}
 
         {mutations.error && (
           <div className="rounded-lg bg-danger-bg border border-danger-border px-4 py-3 text-sm text-danger">

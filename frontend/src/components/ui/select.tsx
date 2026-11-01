@@ -16,7 +16,7 @@ export const SelectTrigger = React.forwardRef<
     className={cn(
       'flex h-10 w-full items-center justify-between rounded-lg',
       'bg-surface-3/60 border border-border-strong px-3',
-      'text-sm text-primary',
+      'text-base md:text-sm text-primary',
       'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
       'disabled:opacity-50 disabled:pointer-events-none',
       'transition-colors duration-100',
@@ -70,7 +70,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center rounded-lg px-3 py-2 text-sm',
+      'relative flex cursor-pointer select-none items-center rounded-lg px-3 py-2 text-base md:text-sm',
       'text-secondary outline-none',
       'data-[highlighted]:bg-surface-3 data-[highlighted]:text-primary',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',

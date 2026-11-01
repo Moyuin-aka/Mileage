@@ -9,6 +9,7 @@ import {
   ItemFormData,
   ItemWithStats,
   OcrParseResult,
+  ItemRelations,
 } from '@/types'
 import { getAuthToken, logout } from '@/lib/auth'
 import { getRuntimeApiBaseUrl } from '@/lib/connection'
@@ -58,6 +59,24 @@ export const api = {
 
   getSession: () =>
     request<{ ok: boolean }>('/api/auth/session'),
+
+  // ── Asset relations ───────────────────────────────────────────────────────
+  getRelations: (id: string) => request<ItemRelations>(`/api/items/${id}/relations`),
+  setParent: (id: string, parentId: string | null) =>
+    request<void>(`/api/items/${id}/parent`, {
+      method: 'PUT',
+      body: JSON.stringify({ parent_id: parentId }),
+    }),
+  listLinkable: (forId: string, search?: string) => {
+    const params = new URLSearchParams({ for: forId })
+    if (search?.trim()) params.set('search', search.trim())
+    return request<Item[]>(`/api/items/linkable?${params.toString()}`)
+  },
+  listParentCandidates: (forId: string, search?: string) => {
+    const params = new URLSearchParams({ for: forId })
+    if (search?.trim()) params.set('search', search.trim())
+    return request<Item[]>(`/api/items/parent-candidates?${params.toString()}`)
+  },
 
   // ── Items ─────────────────────────────────────────────────────────────────
   getItems: (status?: string) =>

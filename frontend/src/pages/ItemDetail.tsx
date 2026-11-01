@@ -40,6 +40,7 @@ import {
 } from '@/lib/dynamicSalvage'
 import { ComparisonCalculator } from '@/components/items/ComparisonCalculator'
 import { CostTrajectoryPanel } from '@/components/items/CostTrajectoryPanel'
+import { AssetRelationsPanel } from '@/components/items/AssetRelationsPanel'
 import { CollapsibleSection } from '@/components/items/CollapsibleSection'
 import { Button } from '@/components/ui/button'
 import {
@@ -118,7 +119,6 @@ export function ItemDetail() {
   const remainingValueRatio = item.purchase_price > 0
     ? clamp(currentValue / item.purchase_price, 0, 1)
     : 0
-  const valueLabelRatio = clamp(remainingValueRatio, 0.18, 0.82)
   const recoveredValuePct = Math.round((1 - remainingValueRatio) * 100)
   const spentToDate = Math.max(0, item.purchase_price + expenseTotal - currentValue)
   const futureValue = dynamicSalvage?.futureResidual ?? currentValue
@@ -331,17 +331,19 @@ export function ItemDetail() {
               style={{ left: `${remainingValueRatio * 100}%` }}
             />
           </div>
-          <div className="relative mt-2 h-5 text-2xs text-muted">
-            <span className="absolute left-0 top-0">¥0</span>
-            <span
-              className="absolute top-0 -translate-x-1/2 whitespace-nowrap text-center text-secondary"
-              style={{ left: `${valueLabelRatio * 100}%` }}
-            >
+          {/*
+            Absolute positioning put the "now" label on top of the purchase-price
+            label whenever the current value sat near the right edge (a device
+            bought yesterday is worth almost its purchase price). A flex row
+            cannot collide at any ratio, and truncate keeps long amounts inside
+            the viewport on narrow screens.
+          */}
+          <div className="mt-2 flex items-baseline justify-between gap-2 text-2xs text-muted">
+            <span className="shrink-0">¥0</span>
+            <span className="min-w-0 truncate text-center text-secondary">
               {lang === 'zh' ? '当前' : 'Now'} {formatCNY(currentValue, 0)}
             </span>
-            <span className="absolute right-0 top-0 text-right">
-              {formatCNY(item.purchase_price, 0)}
-            </span>
+            <span className="shrink-0 text-right">{formatCNY(item.purchase_price, 0)}</span>
           </div>
         </div>
       </section>
@@ -371,6 +373,8 @@ export function ItemDetail() {
             : copy(lang, '外设主要看坏没坏', 'For peripherals, condition matters most')}
         />
       </section>
+
+      <AssetRelationsPanel item={item} onChanged={reload} />
 
       <CollapsibleSection
         title={decisionFrame === 'economic'
@@ -539,6 +543,11 @@ export function ItemDetail() {
                     ))}
                   </SelectContent>
                 </Select>
+                {expenseType === 'accessory' && (
+                  <p className="mt-1.5 rounded-md border border-info-border bg-info-bg/40 px-2.5 py-2 text-2xs leading-relaxed text-muted">
+                    {t('detail.accessoryAssetHint')}
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="expense-amount">{t('expenseDialog.amount')}</Label>
@@ -696,6 +705,13 @@ function getDecisionFrame(
   return 'economic'
 }
 
+/**
+ * A freshly bought asset has no meaningful history: the value has barely moved,
+ * so the 30-day drop is near zero and the "curve is flattening" rule fires on
+ * day one. Judging replacement before this many days is noise, not signal.
+ */
+const MIN_VERDICT_OBSERVATION_DAYS = 30
+
 function buildDetailVerdict({
   item,
   signals,
@@ -784,6 +800,21 @@ function buildDetailVerdict({
         lang,
         '这类资产主要看使用价值；日均成本只是记录花费，不需要用它来判断去留。',
         'This asset type is tracked for spend visibility; daily cost is not a replacement signal here.',
+      ),
+    }
+  }
+
+  // Too new to judge: without history the flattening test is meaningless and
+  // would recommend replacing a device bought last week. Report "not enough
+  // data" instead of inventing a verdict.
+  if (item.days_owned < MIN_VERDICT_OBSERVATION_DAYS) {
+    return {
+      tone: 'neutral',
+      label: copy(lang, '观察期', 'Observation period'),
+      headline: copy(
+        lang,
+        `刚持有 ${item.days_owned} 天，成本曲线还没有参考价值。持有满 ${MIN_VERDICT_OBSERVATION_DAYS} 天后趋势才看得清，现在不需要考虑换机。`,
+        `Only ${item.days_owned} day(s) in — there is no trend to read yet. Revisit after ${MIN_VERDICT_OBSERVATION_DAYS} days of history; no replacement decision is needed now.`,
       ),
     }
   }

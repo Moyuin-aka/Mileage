@@ -22,7 +22,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             className={cn(
               'w-full rounded-lg bg-surface-3/60 border border-border-strong',
               'text-primary placeholder:text-muted',
-              'text-sm h-10',
+              'text-base md:text-sm h-10',
               'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
               'transition-colors duration-100',
               affixPadding,
@@ -45,7 +45,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         className={cn(
           'w-full rounded-lg bg-surface-3/60 border border-border-strong px-3',
           'text-primary placeholder:text-muted',
-          'text-sm h-10',
+          'text-base md:text-sm h-10',
           'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
           'transition-colors duration-100',
           className,
@@ -84,7 +84,7 @@ export const Textarea = React.forwardRef<
     className={cn(
       'w-full rounded-lg bg-surface-3/60 border border-border-strong px-3 py-2.5',
       'text-primary placeholder:text-muted',
-      'text-sm resize-none',
+      'text-base md:text-sm resize-none',
       'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
       'transition-colors duration-100',
       className,
