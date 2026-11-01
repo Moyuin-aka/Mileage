@@ -1,6 +1,6 @@
 [package]
 name = "mileage"
-version = "0.5.1"
+version = "0.5.2"
 description = "Mileage desktop client"
 authors = ["Mileage contributors"]
 edition = "2021"

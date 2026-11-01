@@ -31,6 +31,12 @@ jobs:
 
     strategy:
       fail-fast: false
+      # Each job uploads assets and rewrites latest.json on the same release.
+      # Running them in parallel loses platforms: in v0.5.1 the macOS arm64 job
+      # uploaded its dmg and sig, then a job finishing later recreated the
+      # release and those assets disappeared from it. Serialise so every job
+      # appends to a release that already exists.
+      max-parallel: 1
       matrix:
         include:
           - name: macOS arm64
