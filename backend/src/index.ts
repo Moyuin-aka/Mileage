@@ -286,6 +286,66 @@ app.patch('/api/items/:id/sell', async c => {
 })
 
 /**
+ * Every active parent/child group in one payload, for the dashboard.
+ *
+ * Returns one entry per parent that still exists, with the setup totals already
+ * computed server-side so the client never has to sum member ledgers itself —
+ * and can never accidentally add up per-member daily costs.
+ *
+ * Children of a deleted parent are simply absent here; the client falls back to
+ * rendering them as independent cards.
+ */
+app.get('/api/relations', async c => {
+  const relationRows = await pool.query<{ parent_item_id: string; child_item_id: string }>(
+    `SELECT parent_item_id, child_item_id
+     FROM asset_relations
+     WHERE detached_at IS NULL
+     ORDER BY created_at ASC`,
+  )
+
+  if (relationRows.rows.length === 0) return c.json({ groups: [] })
+
+  // One read of the item table: the dashboard payload is small (tens of rows)
+  // and this keeps the aggregate in step with computeItemStats.
+  const itemsResult = await pool.query(itemSelectSql('i.deleted_at IS NULL'))
+  const statsById = new Map(
+    itemsResult.rows.map(row => {
+      const mapped = mapItem(row)
+      return [mapped.id, computeItemStats(mapped)] as const
+    }),
+  )
+
+  const childrenByParent = new Map<string, string[]>()
+  for (const row of relationRows.rows) {
+    const list = childrenByParent.get(row.parent_item_id) ?? []
+    list.push(row.child_item_id)
+    childrenByParent.set(row.parent_item_id, list)
+  }
+
+  const groups = []
+  for (const [parentId, childIds] of childrenByParent) {
+    const parent = statsById.get(parentId)
+    // A deleted parent takes its group with it; the children stay independent.
+    if (!parent) continue
+
+    const members = [
+      parent,
+      ...childIds
+        .map(id => statsById.get(id))
+        .filter((member): member is NonNullable<typeof member> => Boolean(member)),
+    ]
+
+    groups.push({
+      parent_id: parentId,
+      child_ids: childIds.filter(id => statsById.has(id)),
+      summary: summarizePortfolio(members),
+    })
+  }
+
+  return c.json({ groups })
+})
+
+/**
  * The parent, the children, and the whole setup this asset belongs to.
  *
  * `portfolio` is always resolved from the root of the tree, so opening the lens

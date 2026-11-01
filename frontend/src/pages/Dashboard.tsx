@@ -1,10 +1,16 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, SlidersHorizontal, PlusCircle, TrendingDown } from 'lucide-react'
-import { ItemWithStats, SortKey, ItemCategory } from '@/types'
+import { SortKey, ItemCategory } from '@/types'
 import { useDashboard } from '@/hooks/useItems'
 import { SummaryCards } from '@/components/dashboard/SummaryCards'
 import { ItemCard } from '@/components/items/ItemCard'
+import { AssetGroupCard } from '@/components/items/AssetGroupCard'
+import {
+  autoExpandedGroupIds,
+  buildDashboardEntries,
+  groupAssets,
+} from '@/lib/assetGroups'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -31,7 +37,7 @@ function Skeleton() {
 export function Dashboard() {
   const navigate = useNavigate()
   const { t, categoryLabels } = useLanguage()
-  const { stats, loading, error } = useDashboard()
+  const { stats, relations, loading, error } = useDashboard()
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('daily_cost')
   const [activeCategory, setActiveCategory] = useState<ItemCategory | 'all'>('all')
@@ -42,30 +48,46 @@ export function Dashboard() {
     { key: 'purchase_price', label: t('sort.purchasePrice') },
   ]
 
-  const filtered = useMemo<ItemWithStats[]>(() => {
-    if (!stats) return []
-    let items = stats.items.filter(i => i.status === 'active')
+  // Fold children into their parent's card. Children never render as top-level
+  // cards of their own, so the same asset can't be counted (or looked at) twice.
+  const grouped = useMemo(
+    () => groupAssets(stats?.items ?? [], relations),
+    [stats, relations],
+  )
 
-    if (activeCategory !== 'all') {
-      items = items.filter(i => i.category === activeCategory)
-    }
+  // One ranked list mixing group cards and standalone cards, so sorting still
+  // works across both kinds.
+  const entries = useMemo(
+    () => buildDashboardEntries(grouped, { query, category: activeCategory }, sortKey),
+    [grouped, query, activeCategory, sortKey],
+  )
 
-    if (query.trim()) {
-      const q = query.trim().toLowerCase()
-      items = items.filter(
-        i =>
-          i.name.toLowerCase().includes(q) ||
-          i.purchase_channel?.toLowerCase().includes(q) ||
-          i.notes?.toLowerCase().includes(q),
-      )
-    }
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
 
-    return [...items].sort((a, b) => {
-      if (sortKey === 'daily_cost') return b.daily_cost - a.daily_cost
-      if (sortKey === 'purchase_price') return b.purchase_price - a.purchase_price
-      return new Date(b.purchase_date).getTime() - new Date(a.purchase_date).getTime()
+  // Searching for a child should reveal the setup it belongs to, otherwise the
+  // result looks like a miss. Manual toggling still works afterwards.
+  const autoExpandKey = useMemo(
+    () => autoExpandedGroupIds(grouped.groups, query).join('|'),
+    [grouped.groups, query],
+  )
+
+  useEffect(() => {
+    if (!autoExpandKey) return
+    setExpandedIds(prev => {
+      const next = new Set(prev)
+      for (const id of autoExpandKey.split('|')) next.add(id)
+      return next
     })
-  }, [stats, query, sortKey, activeCategory])
+  }, [autoExpandKey])
+
+  function toggleExpanded(parentId: string) {
+    setExpandedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(parentId)) next.delete(parentId)
+      else next.add(parentId)
+      return next
+    })
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -173,13 +195,22 @@ export function Dashboard() {
         <div className="grid sm:grid-cols-2 gap-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} />)}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : entries.length === 0 ? (
         <EmptyState query={query} onAdd={() => navigate('/add')} />
       ) : (
         <div className="grid sm:grid-cols-2 gap-3">
-          {filtered.map(item => (
-            <ItemCard key={item.id} item={item} />
-          ))}
+          {entries.map(entry =>
+            entry.kind === 'group' ? (
+              <AssetGroupCard
+                key={entry.key}
+                group={entry.group}
+                expanded={expandedIds.has(entry.group.parent.id)}
+                onToggle={() => toggleExpanded(entry.group.parent.id)}
+              />
+            ) : (
+              <ItemCard key={entry.key} item={entry.item} />
+            ),
+          )}
         </div>
       )}
     </div>

@@ -37,7 +37,10 @@ export function ItemCard({ item }: ItemCardProps) {
           : item.is_overdue
           ? 'border-warn-border hover:border-warn'
           : 'border-app-border hover:border-border-strong',
-        'p-5 group animate-fade-in',
+        // Grid stretches every card in a row to the tallest one. Lay the card
+        // out as a column and push the footer down, so the slack sits between
+        // the hero number and the stats instead of collecting at the bottom.
+        'p-5 group animate-fade-in flex flex-col h-full',
       )}
     >
       {/* Header row */}
@@ -83,7 +86,7 @@ export function ItemCard({ item }: ItemCardProps) {
       </div>
 
       {/* Footer stats */}
-      <div className="flex items-center justify-between text-xs">
+      <div className="mt-auto flex items-center justify-between gap-3 text-xs">
         <div className="text-muted">
           {t('item.usedDays')}{' '}
           <span className="text-secondary font-medium tabular-nums">{item.days_owned}</span>{' '}

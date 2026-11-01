@@ -111,6 +111,13 @@ export interface PortfolioSummary {
   unknown_value_count: number
 }
 
+/** One parent/child group, as returned by GET /api/relations. */
+export interface RelationGroup {
+  parent_id: string
+  child_ids: string[]
+  summary: PortfolioSummary
+}
+
 export interface ItemRelations {
   /** This asset's parent, if it is itself a child. */
   parent: ItemWithStats | null

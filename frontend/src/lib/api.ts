@@ -10,6 +10,7 @@ import {
   ItemWithStats,
   OcrParseResult,
   ItemRelations,
+  RelationGroup,
 } from '@/types'
 import { getAuthToken, logout } from '@/lib/auth'
 import { getRuntimeApiBaseUrl } from '@/lib/connection'
@@ -62,6 +63,7 @@ export const api = {
 
   // ── Asset relations ───────────────────────────────────────────────────────
   getRelations: (id: string) => request<ItemRelations>(`/api/items/${id}/relations`),
+  listRelations: () => request<{ groups: RelationGroup[] }>('/api/relations'),
   setParent: (id: string, parentId: string | null) =>
     request<void>(`/api/items/${id}/parent`, {
       method: 'PUT',
