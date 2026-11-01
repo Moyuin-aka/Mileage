@@ -56,6 +56,8 @@ export interface Item {
   sold_price?: number
   notes?: string
   image_url?: string
+  /** How today's value is decided. Set by the API; inferred when absent. */
+  valuation_mode?: 'unknown' | 'manual' | 'depreciation'
   expense_total?: number
   expenses?: ItemExpense[]
   created_at: string

@@ -2,6 +2,72 @@ import { Item, ItemWithStats, CostTrendPoint } from '@/types'
 import { differenceInDays, addDays, format } from 'date-fns'
 
 /**
+ * Decide what an item is worth right now.
+ *
+ * Mirrors resolveValue() in backend/src/stats.ts — the dashboard is computed
+ * server-side while the detail page recomputes here, so the two must agree or
+ * the same item shows a different daily cost on each page.
+ *
+ * Sold items use the sale price. Otherwise an explicit residual_value wins.
+ * Electronic items without a residual value fall back to a depreciation curve
+ * rather than being treated as worthless (which would claim a 13-day-old ¥181
+ * speaker has already lost every yuan it cost).
+ */
+export function resolveValue(
+  item: Item,
+  days: number,
+): { value: number | null; source: 'unknown' | 'manual' | 'depreciation' | 'sale' } {
+  if (item.status === 'sold' && item.sold_price != null)
+    return { value: item.sold_price, source: 'sale' }
+
+  const mode =
+    item.valuation_mode ??
+    (item.residual_value != null
+      ? 'manual'
+      : item.category === 'electronics'
+        ? 'depreciation'
+        : 'unknown')
+
+  if (mode === 'unknown') return { value: null, source: 'unknown' }
+  if (item.residual_value != null)
+    return { value: item.residual_value, source: 'manual' }
+  if (mode === 'manual') return { value: null, source: 'unknown' }
+
+  const profileRates: Record<string, number> = {
+    valueKeeper: 0.12,
+    steady: 0.23,
+    fastDrop: 0.38,
+  }
+  const inferredRate = /switch|steam deck|playstation|ps5|xbox/i.test(item.name)
+    ? 0.12
+    : /xiaomi|redmi|oppo|vivo|oneplus|realme|honor|huawei|pixel|samsung|android|fold|ultra/i.test(
+          item.name,
+        )
+      ? 0.38
+      : 0.23
+  const rate = Math.min(
+    0.95,
+    Math.max(
+      0,
+      item.annual_depreciation_rate ??
+        profileRates[item.salvage_profile ?? ''] ??
+        inferredRate,
+    ),
+  )
+
+  return {
+    value: Math.min(
+      item.purchase_price,
+      Math.max(
+        Math.min(100, item.purchase_price),
+        item.purchase_price * (1 - rate) ** (days / 365),
+      ),
+    ),
+    source: 'depreciation',
+  }
+}
+
+/**
  * Compute cost statistics for an item.
  * daily_cost = (purchase_price + later expenses - residual_value) / days_owned
  * For sold items, uses sold_price as the actual residual value.
@@ -17,10 +83,7 @@ export function computeItemStats(item: Item): ItemWithStats {
 
   const daysOwned = Math.max(1, differenceInDays(endDate, purchaseDate))
 
-  const recoveredValue =
-    item.status === 'sold' && item.sold_price != null
-      ? item.sold_price
-      : (item.residual_value ?? 0)
+  const recoveredValue = resolveValue(item, daysOwned).value ?? 0
 
   const expenseTotal =
     item.expense_total ??
@@ -62,7 +125,10 @@ export function generateCostTrend(
 ): CostTrendPoint[] {
   const purchaseDate = new Date(item.purchase_date)
   const today = asOf
-  const totalDays = Math.max(1, differenceInDays(today, purchaseDate)) + futureDays
+  // Value is resolved at the *current* day owned — not including the forecast
+  // horizon, which would price in a residual that has not happened yet.
+  const heldDays = Math.max(1, differenceInDays(today, purchaseDate))
+  const totalDays = heldDays + futureDays
 
   const expenseTotal =
     item.expense_total ??
@@ -70,12 +136,9 @@ export function generateCostTrend(
       expense.counts_in_cost ? sum + expense.amount : sum
     ), 0) ??
     0
-  // Mirror computeItemStats: a sold item's real residual is what it actually
-  // sold for, not the estimated residual_value.
-  const recoveredValue =
-    item.status === 'sold' && item.sold_price != null
-      ? item.sold_price
-      : (item.residual_value ?? 0)
+  // Same valuation as computeItemStats, so the curve and the headline number
+  // can never disagree.
+  const recoveredValue = resolveValue(item, heldDays).value ?? 0
   const netCost = Math.max(0, item.purchase_price + expenseTotal - recoveredValue)
 
   const step = Math.max(1, Math.floor(totalDays / maxPoints))

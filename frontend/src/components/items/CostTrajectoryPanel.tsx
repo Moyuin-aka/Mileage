@@ -15,10 +15,11 @@ const NEXT_STEP_DAYS = 90
 const MAX_MILESTONE_DAYS = 365 * 4
 
 /**
- * Daily-cost thresholds worth flagging, highest first. Each one marks the day
- * where the item's average daily cost first drops below that number.
+ * Milestone filters are built from a 1-2-5 ladder scaled to the item's own cost
+ * magnitude. A fixed ¥10/¥5/¥1 list is meaningless for a ¥181 speaker whose
+ * daily cost is ¥0.13, and equally meaningless for a ¥25000 laptop at ¥15/day.
  */
-const THRESHOLDS = [100, 50, 20, 10, 5, 3, 2, 1.5, 1, 0.5, 0.2, 0.1]
+const LADDER = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20]
 
 interface Milestone {
   threshold: number
@@ -35,9 +36,16 @@ function buildMilestones(
   netCost: number,
   purchaseDate: Date,
   daysOwned: number,
+  currentDaily: number,
 ): Milestone[] {
   if (!Number.isFinite(netCost) || netCost <= 0) return []
-  return THRESHOLDS.map(threshold => {
+
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(currentDaily, 0.01)))
+  const thresholds = [...new Set(LADDER.map(step => Number((step * magnitude).toPrecision(2))))]
+    .filter(threshold => threshold > 0)
+    .sort((a, b) => b - a)
+
+  return thresholds.map(threshold => {
     const day = Math.ceil(netCost / threshold)
     return {
       threshold,
@@ -79,8 +87,8 @@ export function CostTrajectoryPanel({ item }: CostTrajectoryPanelProps) {
   )
 
   const milestones = useMemo(
-    () => buildMilestones(netCost, purchaseDate, daysOwned),
-    [netCost, purchaseDate, daysOwned],
+    () => buildMilestones(netCost, purchaseDate, daysOwned, dailyCost),
+    [netCost, purchaseDate, daysOwned, dailyCost],
   )
 
   // Already crossed: the lowest bar we've cleared (closest to today).
