@@ -5,7 +5,7 @@
 
   <p>
     <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-44cc7a.svg">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.5.0-44cc7a.svg">
     <img alt="Docker" src="https://img.shields.io/badge/docker-GHCR-2496ED.svg?logo=docker&logoColor=white">
     <img alt="Self hosted" src="https://img.shields.io/badge/self--hosted-Docker%20Compose-111827.svg">
   </p>
@@ -141,6 +141,22 @@ docker compose -f compose.release.yml exec db pg_dump -U mileage mileage > milea
 - Light / Dark 模式，中英文界面
 - 单密码自托管登录
 - Tauri 客户端 MVP，可连接远程 Mileage 服务
+- 资产关联：机身和镜头各自是独立资产、各自记账，用一层父子关联表示「属于同一套装备」，组合汇总不重复计数
+
+## 关联资产
+
+有些东西是一次购买组成的「一套装备」：机身加镜头、主机加显示器。把镜头记成机身的后续支出，等到卖镜头那天就崩了——回收金额无处可放，机身的历史成本还会被改写。
+
+Mileage 的做法是把它们建成两个资产，再用一条关联连起来：
+
+- 每件资产保留自己的购入价、后续支出、残值、出售记录和生命周期。建立或解除关联都不会改动任何一侧的财务数字。
+- 关联只有一层：已经有上级的资产不能再有下级，已经有下级的资产不能再有上级，因此不存在循环。
+- 一件资产最多一个上级。重新关联、解除、转移到另一套装备都是同一个原子操作，解除的记录会保留为历史。
+- 父资产出售、退役或删除，都不会连带处理子资产。出售子资产时回收金额记在子资产自己身上，父资产不受影响。
+- 组合汇总（累计投入 / 当前残值 / 已回收 / 净持有成本）全部由各成员自己的账本累加得出。已售成员的回收金额算进「已回收」，不再计入当前残值。这里刻意不提供组合日均成本——各成员持有天数不同，相加再相除没有意义。
+
+已有的「配件」类后续支出保持原样，不会自动迁移成资产：那样有重复记账的风险，是否转换交给人决定。
+
 
 ## 换购比较逻辑
 

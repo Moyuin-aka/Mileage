@@ -39,6 +39,7 @@ export function mapItem(row: Record<string, unknown>): Item {
     purchase_date: toDateOnly(row.purchase_date),
     expected_years: optionalNumber(row.expected_years),
     residual_value: optionalNumber(row.residual_value) ?? null,
+    valuation_mode: optionalValuationMode(row.valuation_mode),
     salvage_profile: optionalSalvageProfile(row.salvage_profile),
     annual_depreciation_rate: optionalNumber(row.annual_depreciation_rate),
     purchase_channel: optionalString(row.purchase_channel),
@@ -74,6 +75,14 @@ function optionalString(value: unknown): string | undefined {
 
 function optionalNumber(value: unknown): number | undefined {
   return value == null ? undefined : Number(value)
+}
+
+function optionalValuationMode(
+  value: unknown,
+): 'unknown' | 'manual' | 'depreciation' | undefined {
+  return value === 'unknown' || value === 'manual' || value === 'depreciation'
+    ? value
+    : undefined
 }
 
 function optionalSalvageProfile(value: unknown): SalvageProfile | undefined {

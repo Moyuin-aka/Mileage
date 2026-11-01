@@ -44,6 +44,8 @@ export interface Item {
   purchase_date: string
   expected_years?: number
   residual_value: number | null
+  /** How the current value is decided; NULL rows are inferred from category. */
+  valuation_mode?: 'unknown' | 'manual' | 'depreciation'
   salvage_profile?: SalvageProfile
   annual_depreciation_rate?: number
   purchase_channel?: string

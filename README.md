@@ -5,7 +5,7 @@
 
   <p>
     <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-44cc7a.svg">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.5.0-44cc7a.svg">
     <img alt="Docker" src="https://img.shields.io/badge/docker-GHCR-2496ED.svg?logo=docker&logoColor=white">
     <img alt="Self hosted" src="https://img.shields.io/badge/self--hosted-Docker%20Compose-111827.svg">
   </p>
@@ -143,6 +143,34 @@ Client apps do not contain a separate database. On the login screen, enter:
 - Light / dark mode and English / Chinese UI
 - Single-password self-hosted login
 - Tauri client MVP for connecting to a remote Mileage service
+- Linked assets: a camera body and its lens stay separate assets with separate ledgers, joined by a one-level parent/child link, with setup totals that never double count
+
+## Linked Assets
+
+Some purchases are one setup made of several sellable things: a camera body and a
+lens, a desktop and its monitor. Recording the lens as an expense of the body
+breaks down the moment you sell the lens — there is nowhere to put the money, and
+the body's history gets rewritten.
+
+Mileage models them as two assets joined by a link instead:
+
+- Every asset keeps its own purchase price, expenses, residual value, sale record
+  and lifecycle. Linking changes no financial figure on either side.
+- The link is one level deep only: an asset with a parent cannot take children,
+  and an asset with children cannot become one. Cycles are impossible.
+- A child has at most one parent. Re-linking, unlinking and moving to another
+  setup are one atomic operation, and detached links are kept as history.
+- Selling, retiring or deleting the parent never touches its children. Selling a
+  child records the proceeds on the child and leaves the parent untouched.
+- Setup totals (invested, current value, recovered, net holding cost) are derived
+  from each member's own ledger. Money from a sold member counts as recovered, not
+  as current value. A combined daily cost is deliberately not shown — members have
+  different holding periods, so dividing a summed cost by a single day count would
+  mean nothing.
+
+Existing "accessory" expenses are left exactly as they are; migrating them into
+assets would risk double counting, so that stays a manual decision.
+
 
 ## Replacement Logic
 
