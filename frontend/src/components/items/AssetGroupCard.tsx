@@ -82,14 +82,14 @@ export function AssetGroupCard({ group, expanded, onToggle }: AssetGroupCardProp
 
       {/* Setup totals — stock amounts, safe to sum */}
       {summary && (
-        <div className="mb-4 grid grid-cols-2 gap-1.5">
-          <div className="min-w-0 rounded-lg border border-app-border bg-surface/40 px-2.5 py-2">
+        <div className="mb-3 grid grid-cols-2 gap-1.5">
+          <div className="min-w-0 rounded-lg border border-app-border bg-surface/40 px-2 py-1.5">
             <p className="truncate text-2xs text-muted">{t('group.totalInvested')}</p>
             <p className="mt-0.5 whitespace-nowrap font-mono text-sm font-semibold text-primary">
               {formatCNY(summary.total_invested, 0)}
             </p>
           </div>
-          <div className="min-w-0 rounded-lg border border-app-border bg-surface/40 px-2.5 py-2">
+          <div className="min-w-0 rounded-lg border border-app-border bg-surface/40 px-2 py-1.5">
             <p className="truncate text-2xs text-muted">{t('group.currentResidual')}</p>
             <p className="mt-0.5 whitespace-nowrap font-mono text-sm font-semibold text-primary">
               {formatCNY(summary.current_residual, 0)}
