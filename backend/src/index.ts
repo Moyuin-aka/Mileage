@@ -554,11 +554,16 @@ async function insertItem(input: NormalizedItemInput) {
        sold_at,
        sold_price,
        notes,
-       image_url
+       image_url,
+       -- Same rule migration 006 used to backfill existing rows, applied to new
+       -- ones. Without this every new asset keeps the column default 'unknown',
+       -- which resolveValue() treats as "no estimate" and reports the full
+       -- purchase price as lost on day one.
+       valuation_mode
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
      RETURNING *`,
-    inputValues(input),
+    [...inputValues(input), valuationModeFor(input)],
   )
   return mapItem(result.rows[0])
 }
@@ -622,12 +627,26 @@ async function updateItem(id: string, input: NormalizedItemInput) {
        sold_at = $19,
        sold_price = $20,
        notes = $21,
-       image_url = $22
+       image_url = $22,
+       -- Keep the valuation mode in step with the data it describes: an
+       -- explicit residual means manual, an electronic item without one falls
+       -- back to the depreciation curve.
+       valuation_mode = $23
      WHERE id = $1 AND deleted_at IS NULL
      RETURNING *`,
-    [id, ...inputValues(input)],
+    [id, ...inputValues(input), valuationModeFor(input)],
   )
   return mapItem(result.rows[0])
+}
+
+/**
+ * Which valuation rule applies to an item, mirroring the logic in
+ * resolveValue(): an explicit residual means manual, an electronic item with
+ * none falls back to the depreciation curve, everything else stays unknown.
+ */
+function valuationModeFor(input: NormalizedItemInput): string {
+  if (input.residual_value != null) return 'manual'
+  return input.category === 'electronics' ? 'depreciation' : 'unknown'
 }
 
 function inputValues(input: NormalizedItemInput) {
