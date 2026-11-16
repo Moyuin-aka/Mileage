@@ -14,6 +14,34 @@ import {
 } from '@/types'
 import { getAuthToken, logout } from '@/lib/auth'
 import { getRuntimeApiBaseUrl } from '@/lib/connection'
+import { translations, type TranslationKey } from '@/i18n/translations'
+
+// Keep aligned with backend OCR_MAX_UPLOAD_BYTES; nginx allows multipart headroom.
+const OCR_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+
+function message(key: TranslationKey) {
+  let lang: 'zh' | 'en' = 'zh'
+  try { if (localStorage.getItem('mileage_lang') === 'en') lang = 'en' } catch {}
+  return translations[lang][key]
+}
+
+async function responseError(res: Response) {
+  if (res.status === 413) return message('api.uploadTooLarge')
+  // Never show a proxy HTML page, script, stack trace or arbitrary response text.
+  if (res.status < 500 && res.headers.get('Content-Type')?.includes('application/json')) {
+    const data: unknown = await res.json().catch(() => null)
+    if (data && typeof data === 'object') {
+      const body = data as { error?: unknown; issues?: unknown }
+      const parts = Array.isArray(body.issues) ? body.issues : [body.error]
+      const safe = parts.filter((part): part is string =>
+        typeof part === 'string' && part.length > 0 && part.length <= 300 && !/[<>\r\n]/.test(part))
+      if (safe.length) return safe.slice(0, 3).join('; ')
+    }
+  }
+  return message(res.status === 401 ? 'api.unauthorized' :
+    res.status >= 500 ? 'api.serviceUnavailable' : 'api.requestFailed')
+}
+
 
 function headers(): HeadersInit {
   const token = getAuthToken()
@@ -39,11 +67,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: requestHeaders,
   })
   if (!res.ok) {
-    const text = await res.text().catch(() => '')
     if (res.status === 401) {
       logout()
     }
-    throw new Error(`API ${res.status}: ${text || res.statusText}`)
+    throw new Error(`API ${res.status}: ${await responseError(res)}`)
   }
   // 204 No Content
   if (res.status === 204) return undefined as T
@@ -128,7 +155,10 @@ export const api = {
     request<CostTrendPoint[]>(`/api/stats/cost-trend/${id}`),
 
   // ── OCR ───────────────────────────────────────────────────────────────────
-  parseOcr: (file: File) => {
+  parseOcr: async (file: File) => {
+    if (file.size > OCR_MAX_UPLOAD_BYTES) {
+      throw new Error(message('api.uploadTooLarge'))
+    }
     const form = new FormData()
     form.append('image', file)
     return request<OcrParseResult>('/api/ocr/parse', {
