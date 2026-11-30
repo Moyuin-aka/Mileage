@@ -545,8 +545,8 @@ export function ItemForm() {
                 <p className="text-sm font-medium text-secondary">{t('form.salvageTitle')}</p>
                 <p className="mt-0.5 text-2xs text-muted">{t('form.salvageHint')}</p>
               </div>
-              <div className="grid grid-cols-[1fr_7rem] gap-3">
-                <div className="space-y-1.5">
+              <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+                <div className="min-w-0 space-y-1.5">
                   <Label>{t('form.salvageProfile')}</Label>
                   <Select
                     value={form.salvage_profile ?? 'auto'}
@@ -580,7 +580,7 @@ export function ItemForm() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="annual-depreciation-rate">{t('form.annualDepreciation')}</Label>
                   <Input
                     id="annual-depreciation-rate"
@@ -594,7 +594,7 @@ export function ItemForm() {
                         ? Number((form.annual_depreciation_rate * 100).toFixed(2))
                         : ''
                     }
-                    placeholder={form.salvage_profile ? '' : t('form.auto')}
+                    placeholder={String(SALVAGE_PROFILE_RATES[form.salvage_profile ?? 'steady'] * 100)}
                     onChange={event => {
                       const raw = event.target.value
                       set('annual_depreciation_rate', raw === '' ? undefined : Number(raw) / 100)
