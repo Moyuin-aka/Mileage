@@ -121,6 +121,31 @@
   }
 }
 
+@layer components {
+  .form-control {
+    /* Keep mobile tap targets and text consistent; 16px avoids iOS focus zoom. */
+    @apply h-11 min-h-11 text-base sm:h-10 sm:min-h-10 sm:text-sm;
+  }
+
+  input.form-control[type='date'] {
+    /* iOS dates have native intrinsic sizing. Width alone does not constrain
+       their internal content box, especially in two-column grids/dialogs. */
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+  }
+
+  input.form-control[type='date']::-webkit-date-and-time-value {
+    min-width: 0;
+    text-align: left;
+  }
+
+  input.form-control[type='date']::-webkit-datetime-edit {
+    min-width: 0;
+    padding: 0;
+  }
+}
+
 @layer utilities {
   /* iOS safe area padding for bottom nav */
   .pb-safe {

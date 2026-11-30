@@ -834,7 +834,7 @@ export function ItemForm() {
                       <span className="w-10 shrink-0 text-right text-muted">
                         {line.score != null ? `${Math.round(line.score * 100)}%` : '--'}
                       </span>
-                      <span className="text-muted">{line.text}</span>
+                      <span className="min-w-0 break-words text-muted">{line.text}</span>
                     </div>
                   ))}
                 </div>
@@ -912,7 +912,7 @@ function Field({
   children: React.ReactNode
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 max-w-full space-y-1.5">
       <Label>
         {label}
         {required && <span className="text-accent ml-0.5">*</span>}

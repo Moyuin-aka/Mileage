@@ -3,6 +3,10 @@ export type Lang = 'zh' | 'en'
 export type TranslationKey = keyof typeof zh
 
 const zh = {
+  'api.uploadTooLarge': '图片过大，请选择不超过 8 MiB 的图片，或压缩后重试。',
+  'api.requestFailed': '请求失败，请稍后重试。',
+  'api.serviceUnavailable': '服务暂时不可用，请稍后重试。',
+  'api.unauthorized': '登录已失效，请重新登录。',
   // App
   'app.subtitle': '资产成本追踪',
 
@@ -323,7 +327,7 @@ const zh = {
   'relations.belongsTo': '属于组合',
   'relations.change': '更换',
   'relations.unlink': '解除关联',
-  'relations.soldFor': '已售出 ¥{{amount}}',
+  'relations.soldFor': '已售出 {{amount}}',
   'relations.portfolio': '组合汇总',
   'relations.portfolioFromRoot': '（从组合主体计算）',
   'relations.totalInvested': '累计投入',
@@ -363,6 +367,10 @@ const zh = {
 } as const
 
 const en: Record<TranslationKey, string> = {
+  'api.uploadTooLarge': 'Image too large. Choose an image up to 8 MiB, or compress it and try again.',
+  'api.requestFailed': 'Request failed. Please try again later.',
+  'api.serviceUnavailable': 'Service temporarily unavailable. Please try again later.',
+  'api.unauthorized': 'Your session has expired. Please sign in again.',
   // App
   'app.subtitle': 'Asset Cost Tracker',
 
@@ -683,7 +691,7 @@ const en: Record<TranslationKey, string> = {
   'relations.belongsTo': 'Part of setup',
   'relations.change': 'Change',
   'relations.unlink': 'Unlink',
-  'relations.soldFor': 'Sold for ¥{{amount}}',
+  'relations.soldFor': 'Sold for {{amount}}',
   'relations.portfolio': 'Setup totals',
   'relations.portfolioFromRoot': '(calculated from the root asset)',
   'relations.totalInvested': 'Total invested',
