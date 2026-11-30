@@ -15,7 +15,7 @@ import {
 import { useItem, useItemMutations } from '@/hooks/useItems'
 import { api } from '@/lib/api'
 import { formatCurrencyAmount, moneyPrefix, MONEY_CURRENCIES } from '@/lib/currency'
-import { SALVAGE_PROFILE_RATES } from '@/lib/dynamicSalvage'
+import { SALVAGE_PROFILE_RATES } from '@/lib/calculations'
 import { AssetPicker } from '@/components/items/AssetPicker'
 import { Button } from '@/components/ui/button'
 import { Input, Textarea } from '@/components/ui/input'
@@ -100,6 +100,8 @@ export function ItemForm() {
   const [setupQuery, setSetupQuery] = useState('')
   const [setupCandidates, setSetupCandidates] = useState<Item[]>([])
   const [setupSearching, setSetupSearching] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const saving = mutations.saving || submitting
   const setupDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -260,7 +262,7 @@ export function ItemForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!form.name.trim()) return
+    if (!form.name.trim() || saving) return
 
     const payload: ItemFormData = {
       ...form,
@@ -280,30 +282,33 @@ export function ItemForm() {
       salvage_profile: form.category === 'electronics' ? form.salvage_profile ?? null : null,
       annual_depreciation_rate:
         form.category === 'electronics' ? form.annual_depreciation_rate ?? null : null,
-      sold_price: form.sold_price ? Number(form.sold_price) : undefined,
+      sold_price: form.sold_price != null ? Number(form.sold_price) : undefined,
     }
 
-    if (isEditing && id) {
-      const updated = await mutations.updateItem(id, payload)
-      if (updated) navigate(`/item/${id}`)
-      return
-    }
-
-    const created = await mutations.createItem(payload)
-    if (!created) return
-
-    if (setupPick) {
-      // The asset already exists at this point. A failed link must not swallow
-      // the creation, so report it and still land on the new asset.
-      try {
-        await api.setParent(created.id, setupPick.id)
-      } catch {
-        navigate(`/item/${created.id}`)
+    setSubmitting(true)
+    try {
+      if (isEditing && id) {
+        const updated = await mutations.updateItem(id, payload)
+        if (updated.ok) navigate(`/item/${id}`)
         return
       }
-    }
 
-    navigate(`/item/${created.id}`)
+      const created = await mutations.createItem(payload)
+      if (!created.ok) return
+
+      if (setupPick) {
+        try {
+          await api.setParent(created.data.id, setupPick.id)
+        } catch (error) {
+          navigate(`/item/${created.data.id}`, { state: { notice: t('relations.createdLinkFailed') +
+            (error instanceof Error ? ` ${error.message}` : '') } })
+          return
+        }
+      }
+      navigate(`/item/${created.data.id}`)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   if (isEditing && itemLoading) {
@@ -854,7 +859,7 @@ export function ItemForm() {
             query={setupQuery}
             candidates={setupCandidates}
             searching={setupSearching}
-            busy={mutations.saving}
+            busy={saving}
             onQueryChange={setSetupQuery}
             onPick={candidate => { setSetupPick(candidate); setSetupPickerOpen(false) }}
             onClose={() => setSetupPickerOpen(false)}
@@ -881,9 +886,9 @@ export function ItemForm() {
             type="submit"
             variant="accent"
             className="flex-1"
-            disabled={mutations.saving || !form.name.trim()}
+            disabled={saving || !form.name.trim()}
           >
-            {mutations.saving ? t('form.saving') : isEditing ? t('form.saveChanges') : t('form.addItem')}
+            {saving ? t('form.saving') : isEditing ? t('form.saveChanges') : t('form.addItem')}
           </Button>
         </div>
       </form>

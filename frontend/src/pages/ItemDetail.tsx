@@ -1,43 +1,25 @@
 import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import {
   ArrowLeft, Edit3, Trash2, Archive, DollarSign,
   AlertTriangle, FileText,
   PlusCircle, Wrench, Battery, ShieldCheck, Package,
-  Settings2, CheckCircle2, CircleHelp,
 } from 'lucide-react'
 import {
   ExpenseType,
-  ItemCategory,
   ItemExpense,
-  ItemStatus,
   ItemWithStats,
 } from '@/types'
 import { useItem, useItemMutations } from '@/hooks/useItems'
 import {
   formatCNY,
   formatDailyCost,
+  resolveValue,
+  calculateDynamicSalvageValue,
+  getAnnualDepreciationRate,
 } from '@/lib/calculations'
-import {
-  COST_BENCHMARK_PROFILES,
-  MAIN_DEVICE_PROFILES,
-  PERIPHERAL_PROFILES,
-  DEFAULT_COST_BENCHMARK_KEYWORDS,
-  buildUpgradeSignals,
-  isPeripheralProfile,
-  loadCostBenchmarkKeywords,
-  normalizeCostBenchmarkKeywords,
-  saveCostBenchmarkKeywords,
-  type CostBenchmarkKeywords,
-  type CostBenchmarkProfile,
-  type UpgradeSignals,
-} from '@/lib/costBenchmarks'
 import { formatDate } from '@/lib/utils'
 import { formatCurrencyAmount } from '@/lib/currency'
-import {
-  buildDynamicSalvageAnalysis,
-  inferSalvageProfile,
-} from '@/lib/dynamicSalvage'
 import { ComparisonCalculator } from '@/components/items/ComparisonCalculator'
 import { CostTrajectoryPanel } from '@/components/items/CostTrajectoryPanel'
 import { AssetRelationsPanel } from '@/components/items/AssetRelationsPanel'
@@ -47,7 +29,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   DialogBody, DialogFooter, DialogClose,
 } from '@/components/ui/dialog'
-import { Input, Textarea } from '@/components/ui/input'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -59,11 +41,10 @@ const EXPENSE_TYPES: ExpenseType[] = [
   'repair', 'battery', 'maintenance', 'accessory', 'warranty', 'other',
 ]
 
-type KeywordDraft = Record<CostBenchmarkProfile, string>
-
 export function ItemDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const { t, lang, categoryLabels, statusLabels, expenseTypeLabels } = useLanguage()
   const { item, loading, error, reload } = useItem(id!)
   const mutations = useItemMutations(reload)
@@ -79,15 +60,6 @@ export function ItemDetail() {
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10))
   const [expenseDescription, setExpenseDescription] = useState('')
   const [countsInCost, setCountsInCost] = useState(true)
-  const [verdictHelpOpen, setVerdictHelpOpen] = useState(false)
-  const [keywordSettingsOpen, setKeywordSettingsOpen] = useState(false)
-  const [benchmarkKeywords, setBenchmarkKeywords] = useState<CostBenchmarkKeywords>(
-    () => loadCostBenchmarkKeywords(),
-  )
-  const [keywordDraft, setKeywordDraft] = useState<KeywordDraft>(() =>
-    keywordsToDraft(loadCostBenchmarkKeywords()),
-  )
-
   if (loading) return <LoadingSkeleton />
   if (error || !item) {
     return (
@@ -102,53 +74,23 @@ export function ItemDetail() {
   const expenses = item.expenses ?? []
   const expenseTotal = item.expense_total ?? 0
 
-  const upgradeSignals = buildUpgradeSignals(item, benchmarkKeywords)
-  const decisionFrame = getDecisionFrame(item, upgradeSignals)
-  const canConfigureBenchmark = item.status === 'active' && item.category === 'electronics'
-  const isPeripheralOverService = upgradeSignals?.isOverService === true
-
-  const activeSalvageProfile = item.salvage_profile ?? inferSalvageProfile(item)
-  const canShowDynamicSalvage = item.status === 'active' && item.category === 'electronics'
-  const dynamicSalvage = canShowDynamicSalvage
-    ? buildDynamicSalvageAnalysis(
-        item,
-        activeSalvageProfile,
-      )
-    : null
-  const currentValue = estimateCurrentValue(item, dynamicSalvage)
+  const valuation = resolveValue(item, item.days_owned)
+  const currentValue = valuation.value ?? 0
   const remainingValueRatio = item.purchase_price > 0
-    ? clamp(currentValue / item.purchase_price, 0, 1)
+    ? Math.min(1, Math.max(0, currentValue / item.purchase_price))
     : 0
-  const recoveredValuePct = Math.round((1 - remainingValueRatio) * 100)
-  const spentToDate = Math.max(0, item.purchase_price + expenseTotal - currentValue)
-  const futureValue = dynamicSalvage?.futureResidual ?? currentValue
-  const thirtyDayDrop = estimateThirtyDayDrop(item, dynamicSalvage)
-  const detailVerdict = buildDetailVerdict({
-    item,
-    signals: upgradeSignals,
-    dynamicSalvage,
-    isPeripheralOverService,
-    thirtyDayDrop,
-    recoveredValuePct,
-    decisionFrame,
-    lang,
-  })
-  const replacementSummary = replacementSummaryText(
-    detailVerdict,
-    item,
-    thirtyDayDrop,
-    decisionFrame,
-    lang,
+  const spentToDate = item.total_cost
+  const canForecast = item.status === 'active' && item.category === 'electronics' && valuation.value != null
+  const annualRate = getAnnualDepreciationRate(item)
+  const futureValue = canForecast
+    ? calculateDynamicSalvageValue(currentValue, 365, annualRate)
+    : null
+  const mutationError = mutations.error && (
+    <p role="alert" className="rounded-lg border border-warn-border bg-warn-bg p-3 text-sm text-warn">
+      {mutations.error}
+    </p>
   )
-  const verdictExplanation = verdictExplanationText(
-    item,
-    upgradeSignals,
-    dynamicSalvage,
-    thirtyDayDrop,
-    recoveredValuePct,
-    decisionFrame,
-    lang,
-  )
+  const notice = typeof location.state?.notice === 'string' ? location.state.notice : null
   const purchaseSummary = purchaseInfoSummary(item, expenseTotal, lang)
 
   // Collapsed summaries
@@ -158,43 +100,22 @@ export function ItemDetail() {
     ? `${expenses.length} 条 · ${t('detail.expenseImpactPrefix')} ${formatDailyCost(item.daily_cost - item.base_daily_cost)}${t('detail.perDay')}`
     : `${expenses.length} 条 · ${t('detail.recordOnly')}`
 
-  function openKeywordSettings() {
-    setKeywordDraft(keywordsToDraft(benchmarkKeywords))
-    setKeywordSettingsOpen(true)
-  }
-
-  function handleSaveKeywordSettings() {
-    const next = normalizeCostBenchmarkKeywords(
-      COST_BENCHMARK_PROFILES.reduce((result, profile) => {
-        result[profile] = parseKeywordDraft(keywordDraft[profile])
-        return result
-      }, {} as CostBenchmarkKeywords),
-    )
-    saveCostBenchmarkKeywords(next)
-    setBenchmarkKeywords(next)
-    setKeywordSettingsOpen(false)
-  }
-
-  function handleResetKeywordSettings() {
-    setKeywordDraft(keywordsToDraft(DEFAULT_COST_BENCHMARK_KEYWORDS))
-  }
-
   async function handleRetire() {
-    await mutations.retireItem(item!.id, retireDate)
-    setRetireOpen(false)
+    const result = await mutations.retireItem(item!.id, retireDate)
+    if (result.ok) setRetireOpen(false)
   }
 
   async function handleSell() {
     const price = parseFloat(soldPrice)
-    if (!isNaN(price)) {
-      await mutations.sellItem(item!.id, price)
-      setSellOpen(false)
+    if (Number.isFinite(price) && price >= 0) {
+      const result = await mutations.sellItem(item!.id, price)
+      if (result.ok) setSellOpen(false)
     }
   }
 
   async function handleDelete() {
-    await mutations.deleteItem(item!.id)
-    navigate('/', { replace: true })
+    const result = await mutations.deleteItem(item!.id)
+    if (result.ok) navigate('/', { replace: true })
   }
 
   async function handleCreateExpense() {
@@ -209,7 +130,7 @@ export function ItemDetail() {
       counts_in_cost: countsInCost,
     })
 
-    if (result) {
+    if (result.ok) {
       setExpenseOpen(false)
       setExpenseType('repair')
       setExpenseAmount('')
@@ -225,6 +146,8 @@ export function ItemDetail() {
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {notice && <p role="alert" className="rounded-lg border border-warn-border p-3 text-sm text-warn">{notice}</p>}
+      {!retireOpen && !sellOpen && !deleteOpen && !expenseOpen && mutationError}
       {/* Back + actions */}
       <div className="flex items-center justify-between gap-3">
         <button
@@ -240,23 +163,24 @@ export function ItemDetail() {
             <Button
               variant="ghost"
               size="sm"
+              aria-label={t('detail.edit')}
               onClick={() => navigate(`/edit/${item.id}`)}
             >
               <Edit3 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t('detail.edit')}</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setRetireOpen(true)}>
+            <Button variant="outline" size="sm" aria-label={t('detail.retire')} onClick={() => { mutations.clearError(); setRetireOpen(true) }}>
               <Archive className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t('detail.retire')}</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setSellOpen(true)}>
+            <Button variant="outline" size="sm" aria-label={t('detail.sell')} onClick={() => { mutations.clearError(); setSellOpen(true) }}>
               <DollarSign className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t('detail.sell')}</span>
             </Button>
           </div>
         )}
         {item.status !== 'active' && (
-          <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
+          <Button variant="destructive" size="sm" aria-label={t('deleteDialog.submit')} onClick={() => { mutations.clearError(); setDeleteOpen(true) }}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         )}
@@ -269,21 +193,17 @@ export function ItemDetail() {
               {item.name}
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              {categoryLabels[item.category as ItemCategory]}
+              {categoryLabels[item.category]}
               {' · '}
-              {statusLabels[item.status as ItemStatus]}
+              {statusLabels[item.status]}
               {' · '}
               {item.days_owned} {t('detail.days')}
               {item.purchase_channel ? ` · ${item.purchase_channel}` : ''}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <StatusPill verdict={detailVerdict} />
-              <StatusHelp
-                open={verdictHelpOpen}
-                explanation={verdictExplanation}
-                onToggle={() => setVerdictHelpOpen(open => !open)}
-                lang={lang}
-              />
+              <span className="rounded-full border border-app-border px-2 py-1 text-2xs text-secondary">
+                {statusLabels[item.status]}
+              </span>
               {item.is_overdue && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-warn-border px-2 py-1 text-2xs font-medium text-warn">
                   <AlertTriangle className="h-3 w-3" />
@@ -292,7 +212,7 @@ export function ItemDetail() {
               )}
             </div>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-secondary">
-              {detailVerdict.headline}
+              {copy(lang, '日均成本用于记录花费；是否更换取决于实际使用需要和当前状况。', 'Daily cost tracks spend. Replacement depends on your needs and the item’s current condition.')}
             </p>
           </div>
 
@@ -341,7 +261,7 @@ export function ItemDetail() {
           <div className="mt-2 flex items-baseline justify-between gap-2 text-2xs text-muted">
             <span className="shrink-0">¥0</span>
             <span className="min-w-0 truncate text-center text-secondary">
-              {lang === 'zh' ? '当前' : 'Now'} {formatCNY(currentValue, 0)}
+              {lang === 'zh' ? '当前' : 'Now'} {valuation.value == null ? '—' : formatCNY(currentValue, 0)}
             </span>
             <span className="shrink-0 text-right">{formatCNY(item.purchase_price, 0)}</span>
           </div>
@@ -353,8 +273,14 @@ export function ItemDetail() {
       <section className="grid gap-2 sm:grid-cols-3">
         <KeyMetric
           label={lang === 'zh' ? '当前估值' : 'Current value'}
-          value={formatCNY(currentValue, 0)}
-          helper={currentValueHelper(item, dynamicSalvage, lang)}
+          value={valuation.value == null ? '—' : formatCNY(currentValue, 0)}
+          helper={valuation.source === 'sale'
+            ? copy(lang, '实际转手价格', 'Actual sale price')
+            : valuation.source === 'manual'
+            ? copy(lang, '手动填写的估值', 'Manual estimate')
+            : valuation.source === 'depreciation'
+            ? copy(lang, '折旧模型估值', 'Depreciation estimate')
+            : copy(lang, '暂无估值，成本暂按残值为 0 计算', 'Value unknown; costs currently assume zero residual')}
         />
         <KeyMetric
           label={lang === 'zh' ? '已花费' : 'Spent so far'}
@@ -362,41 +288,20 @@ export function ItemDetail() {
           helper={spentHelperText(expenseTotal, lang)}
         />
         <KeyMetric
-          label={decisionFrame === 'economic'
-            ? (lang === 'zh' ? '一年后估值' : 'Value in one year')
-            : (lang === 'zh' ? '已使用' : 'Used for')}
-          value={decisionFrame === 'economic'
-            ? formatCNY(futureValue, 0)
-            : `${item.days_owned} ${t('detail.days')}`}
-          helper={decisionFrame === 'economic'
-            ? futureValueHelper(dynamicSalvage, lang)
-            : copy(lang, '外设主要看坏没坏', 'For peripherals, condition matters most')}
+          label={futureValue != null ? copy(lang, '一年后估值', 'Value in one year') : copy(lang, '已使用', 'Used for')}
+          value={futureValue != null ? formatCNY(futureValue, 0) : `${item.days_owned} ${t('detail.days')}`}
+          helper={futureValue != null
+            ? copy(lang, `以当前估值为起点，假设年折旧 ${(annualRate * 100).toFixed(0)}%`, `From today's value, assuming ${(annualRate * 100).toFixed(0)}% annual depreciation`)
+            : copy(lang, '按资产生命周期记录', 'Tracked over the asset lifecycle')}
         />
       </section>
 
-      <AssetRelationsPanel item={item} onChanged={reload} />
+      <AssetRelationsPanel item={item} onChanged={() => {
+        if (notice) navigate(location.pathname, { replace: true, state: null })
+        void reload()
+      }} />
 
-      <CollapsibleSection
-        title={decisionFrame === 'economic'
-          ? (lang === 'zh' ? '更换信号' : 'Replacement signals')
-          : (lang === 'zh' ? '使用状态' : 'Use status')}
-        summary={replacementSummary}
-        defaultOpen={false}
-      >
-        <ReplacementSignalPanel
-          item={item}
-          signals={upgradeSignals}
-          dynamicSalvage={dynamicSalvage}
-          thirtyDayDrop={thirtyDayDrop}
-          recoveredValuePct={recoveredValuePct}
-          decisionFrame={decisionFrame}
-          currentValue={currentValue}
-          onEditKeywords={canConfigureBenchmark ? openKeywordSettings : undefined}
-          lang={lang}
-        />
-      </CollapsibleSection>
-
-      {item.status === 'active' && decisionFrame === 'economic' && (
+      {item.status === 'active' && item.category === 'electronics' && (
         <CollapsibleSection
           title={lang === 'zh' ? '换购计算器' : 'Upgrade calculator'}
           summary={lang === 'zh' ? '值不值得现在换？' : 'Is replacing it worth it now?'}
@@ -412,7 +317,7 @@ export function ItemDetail() {
         defaultOpen={false}
         headerAction={
           item.status === 'active' ? (
-            <Button variant="ghost" size="sm" onClick={() => setExpenseOpen(true)}>
+            <Button variant="ghost" size="sm" onClick={() => { mutations.clearError(); setExpenseOpen(true) }}>
               <PlusCircle className="h-3.5 w-3.5" />
               {t('detail.addExpense')}
             </Button>
@@ -452,6 +357,7 @@ export function ItemDetail() {
                 onChange={e => setRetireDate(e.target.value)}
               />
             </div>
+            {mutationError}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
@@ -504,6 +410,7 @@ export function ItemDetail() {
                 </p>
               </div>
             )}
+            {mutationError}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
@@ -597,6 +504,7 @@ export function ItemDetail() {
                 </span>
               </span>
             </label>
+            {mutationError}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
@@ -614,17 +522,6 @@ export function ItemDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Benchmark keyword settings */}
-      <BenchmarkKeywordDialog
-        open={keywordSettingsOpen}
-        draft={keywordDraft}
-        onOpenChange={setKeywordSettingsOpen}
-        onChange={(profile, value) => setKeywordDraft(current => ({ ...current, [profile]: value }))}
-        onReset={handleResetKeywordSettings}
-        onSave={handleSaveKeywordSettings}
-        t={t}
-      />
-
       {/* Delete dialog */}
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
@@ -635,6 +532,7 @@ export function ItemDetail() {
             <p className="text-sm text-muted">
               {t('deleteDialog.bodyPrefix')}{item.name}{t('deleteDialog.bodyMid')}
             </p>
+            {mutationError}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
@@ -659,318 +557,14 @@ export function ItemDetail() {
 
 type Translate = ReturnType<typeof useLanguage>['t']
 type LangCode = ReturnType<typeof useLanguage>['lang']
-type DynamicAnalysis = ReturnType<typeof buildDynamicSalvageAnalysis>
-type DetailTone = 'green' | 'yellow' | 'red' | 'neutral'
-type DecisionFrame = 'economic' | 'physical' | 'record'
-
-interface DetailVerdict {
-  tone: DetailTone
-  label: string
-  headline: string
-}
-
 function copy(lang: LangCode, zh: string, en: string) {
   return lang === 'zh' ? zh : en
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value))
-}
-
-function estimateCurrentValue(item: ItemWithStats, dynamicSalvage: DynamicAnalysis | null) {
-  if (item.status === 'sold' && item.sold_price != null) return Math.max(0, item.sold_price)
-  if (dynamicSalvage) return Math.max(0, dynamicSalvage.dynamicResidual)
-  return Math.max(0, item.residual_value ?? 0)
-}
-
-function estimateThirtyDayDrop(item: ItemWithStats, dynamicSalvage: DynamicAnalysis | null) {
-  if (dynamicSalvage) return dynamicSalvage.dropNext30
-  const futureDaily = Math.max(0, item.total_cost) / Math.max(1, item.days_owned + 30)
-  return Math.max(0, item.daily_cost - futureDaily)
-}
-
-function getDecisionFrame(
-  item: ItemWithStats,
-  signals: UpgradeSignals | null,
-): DecisionFrame {
-  if (item.category !== 'electronics') return 'record'
-
-  const profile = signals?.benchmark.profile
-  if (profile && (isPeripheralProfile(profile) || profile === 'wearable')) {
-    return 'physical'
-  }
-
-  if (item.purchase_price <= 1000) return 'physical'
-
-  return 'economic'
-}
-
-/**
- * A freshly bought asset has no meaningful history: the value has barely moved,
- * so the 30-day drop is near zero and the "curve is flattening" rule fires on
- * day one. Judging replacement before this many days is noise, not signal.
- */
-const MIN_VERDICT_OBSERVATION_DAYS = 30
-
-function buildDetailVerdict({
-  item,
-  signals,
-  dynamicSalvage,
-  isPeripheralOverService,
-  thirtyDayDrop,
-  recoveredValuePct,
-  decisionFrame,
-  lang,
-}: {
-  item: ItemWithStats
-  signals: UpgradeSignals | null
-  dynamicSalvage: DynamicAnalysis | null
-  isPeripheralOverService: boolean
-  thirtyDayDrop: number
-  recoveredValuePct: number
-  decisionFrame: DecisionFrame
-  lang: LangCode
-}): DetailVerdict {
-  if (item.status !== 'active') {
-    return {
-      tone: 'neutral',
-      label: copy(lang, '已落幕', 'Closed'),
-      headline: copy(
-        lang,
-        `这件资产已经画上句号，最终日均成本定格在 ${formatDailyCost(item.daily_cost)} 元/天。`,
-        `This asset is closed. Final daily cost locked at ${formatDailyCost(item.daily_cost)}/day.`,
-      ),
-    }
-  }
-
-  const hasFault = (signals?.physicalFaults?.length ?? 0) > 0
-  if (hasFault || signals?.latestRepair?.overResidual) {
-    return {
-      tone: 'red',
-      label: copy(lang, '建议更换', 'Consider replacing'),
-      headline: copy(
-        lang,
-        `每天 ${formatDailyCost(item.daily_cost)} 元，但维修或故障风险已经比继续摊薄成本更值得关注。`,
-        `At ${formatDailyCost(item.daily_cost)}/day, repair risk or reliability now outweighs squeezing cost lower.`,
-      ),
-    }
-  }
-
-  if (decisionFrame === 'physical') {
-    if (item.days_owned <= 90) {
-      return {
-        tone: 'green',
-        label: copy(lang, '正常使用', 'Normal'),
-        headline: copy(
-          lang,
-          '刚入手，成本曲线还陡——每天都在快速摊薄购入成本。',
-          'Recently purchased; the cost curve is still steep and falling fast every day.',
-        ),
-      }
-    }
-
-    if (item.is_overdue || isPeripheralOverService) {
-      return {
-        tone: 'yellow',
-        label: copy(lang, '超龄服役', 'Over lifespan'),
-        headline: copy(
-          lang,
-          '已经超出了当初设定的使用年限——继续用就是赚到，出现影响主力使用的故障再考虑更换。',
-          'Past the planned lifespan — every extra day is a bonus. Only replace when a fault actually gets in the way.',
-        ),
-      }
-    }
-
-    return {
-      tone: 'green',
-      label: copy(lang, '继续使用', 'Keep using'),
-      headline: copy(
-        lang,
-        '没有明显故障，继续用。日均成本是一把记账尺，不是换机的理由。',
-        'No obvious fault; keep using it. Daily cost is a ledger, not a replacement trigger.',
-      ),
-    }
-  }
-
-  if (decisionFrame === 'record') {
-    return {
-      tone: 'neutral',
-      label: copy(lang, '持续持有', 'Tracking'),
-      headline: copy(
-        lang,
-        '这类资产主要看使用价值；日均成本只是记录花费，不需要用它来判断去留。',
-        'This asset type is tracked for spend visibility; daily cost is not a replacement signal here.',
-      ),
-    }
-  }
-
-  // Too new to judge: without history the flattening test is meaningless and
-  // would recommend replacing a device bought last week. Report "not enough
-  // data" instead of inventing a verdict.
-  if (item.days_owned < MIN_VERDICT_OBSERVATION_DAYS) {
-    return {
-      tone: 'neutral',
-      label: copy(lang, '观察期', 'Observation period'),
-      headline: copy(
-        lang,
-        `刚持有 ${item.days_owned} 天，成本曲线还没有参考价值。持有满 ${MIN_VERDICT_OBSERVATION_DAYS} 天后趋势才看得清，现在不需要考虑换机。`,
-        `Only ${item.days_owned} day(s) in — there is no trend to read yet. Revisit after ${MIN_VERDICT_OBSERVATION_DAYS} days of history; no replacement decision is needed now.`,
-      ),
-    }
-  }
-
-  if (item.is_overdue || isPeripheralOverService || dynamicSalvage?.isFlattening || thirtyDayDrop < 0.2) {
-    return {
-      tone: 'yellow',
-      label: copy(lang, '换机窗口', 'Upgrade window'),
-      headline: copy(
-        lang,
-        `已经把这台设备 ${recoveredValuePct}% 的价值用了回来，曲线趋平——每天再省约 ${formatDailyCost(thirtyDayDrop)} 元，换不换开始变成体验问题了。`,
-        `You have recovered ${recoveredValuePct}% of this device's value. The curve is flattening — keeping it saves about ${formatDailyCost(thirtyDayDrop)}/day now, so it's becoming an experience question.`,
-      ),
-    }
-  }
-
-  return {
-    tone: 'green',
-    label: copy(lang, '继续使用', 'Keep using'),
-    headline: copy(
-      lang,
-      `已经把 ${recoveredValuePct}% 的价值用了回来，但成本曲线仍在下行——再撑 30 天每天还能省约 ${formatDailyCost(thirtyDayDrop)} 元。`,
-      `You have recovered ${recoveredValuePct}% of this device's value, and the curve is still falling — holding 30 more days saves about ${formatDailyCost(thirtyDayDrop)}/day.`,
-    ),
-  }
-}
-
-function currentValueHelper(
-  item: ItemWithStats,
-  dynamicSalvage: DynamicAnalysis | null,
-  lang: LangCode,
-) {
-  if (dynamicSalvage) {
-    const pct = item.purchase_price > 0
-      ? Math.round((dynamicSalvage.dynamicResidual / item.purchase_price) * 100)
-      : 0
-    return copy(lang, `动态残值模型 · 约为购入价 ${pct}%`, `Dynamic model · ~${pct}% of purchase price`)
-  }
-  if (item.residual_value != null) return copy(lang, '来自手动填写的估值', 'From manual residual')
-  if (item.status === 'sold') return copy(lang, '来自实际转手价格', 'Actual sale price')
-  return copy(lang, '暂无估值，按 0 计算', 'No estimate; treated as 0')
-}
-
-function futureValueHelper(dynamicSalvage: DynamicAnalysis | null, lang: LangCode) {
-  if (!dynamicSalvage) return copy(lang, '无动态模型，按当前估值推算', 'No dynamic model; held at current estimate')
-  return copy(
-    lang,
-    `动态残值模型 · 年化折旧 ${(dynamicSalvage.annualRate * 100).toFixed(0)}%`,
-    `Dynamic model · ${(dynamicSalvage.annualRate * 100).toFixed(0)}% annual depreciation`,
-  )
-}
-
 function spentHelperText(expenseTotal: number, lang: LangCode) {
-  if (expenseTotal > 0) {
-    return copy(lang, '设备折价 + 后续维修支出', 'Value loss + follow-up expenses')
-  }
-  return copy(lang, '设备折价，暂无后续支出', 'Value loss; no follow-up expenses yet')
-}
-
-function replacementSummaryText(
-  verdict: DetailVerdict,
-  item: ItemWithStats,
-  thirtyDayDrop: number,
-  decisionFrame: DecisionFrame,
-  lang: LangCode,
-) {
-  if (verdict.tone === 'red') return verdict.label
-
-  if (decisionFrame === 'physical') {
-    if (item.days_owned <= 90) {
-      return copy(lang, '刚入手，成本快速下降中', 'Just purchased; cost falling fast')
-    }
-    if (verdict.tone === 'yellow') {
-      return copy(lang, '超龄服役，看物理状态而非成本', 'Over lifespan — watch condition, not cost')
-    }
-    return copy(lang, '状态良好，没有明显故障', 'In good shape; no obvious fault')
-  }
-
-  if (decisionFrame === 'record') {
-    return copy(lang, '仅记录花费，不提供换机建议', 'Spend tracker; no replacement advice')
-  }
-
-  if (verdict.tone === 'yellow') {
-    return copy(lang, '曲线趋平，继续等的收益有限', 'Curve flattening; diminishing returns')
-  }
-  return copy(
-    lang,
-    `成本还在下降，30 天约少 ${formatDailyCost(thirtyDayDrop)} 元`,
-    `Still falling — about ${formatDailyCost(thirtyDayDrop)}/day lower in 30 days`,
-  )
-}
-
-function verdictExplanationText(
-  item: ItemWithStats,
-  signals: UpgradeSignals | null,
-  dynamicSalvage: DynamicAnalysis | null,
-  thirtyDayDrop: number,
-  recoveredValuePct: number,
-  decisionFrame: DecisionFrame,
-  lang: LangCode,
-) {
-  const isSlowing = dynamicSalvage?.isFlattening || thirtyDayDrop < 0.2
-
-  if ((signals?.physicalFaults?.length ?? 0) > 0) {
-    return copy(
-      lang,
-      '记录里已经出现了影响使用的故障信号，判断权重从成本转移到了可靠性。',
-      'Usage-impacting fault signals are in the records, so reliability now outweighs cost savings.',
-    )
-  }
-
-  if (signals?.latestRepair?.overResidual) {
-    return copy(
-      lang,
-      `最近一次维修费 ${formatCNY(signals!.latestRepair!.amount, 0)} 已经超过当前估值 ${formatCNY(item.residual_value ?? 0, 0)}；维修风险大于继续摊薄成本的收益。`,
-      `The latest repair (${formatCNY(signals!.latestRepair!.amount, 0)}) exceeded the current value (${formatCNY(item.residual_value ?? 0, 0)}); repair risk outweighs the cost-saving benefit.`,
-    )
-  }
-
-  if (decisionFrame === 'physical') {
-    if (item.days_owned <= 90) {
-      return copy(
-        lang,
-        `外设主要看物理状态；这件物品才用了 ${item.days_owned} 天，日均成本还在快速下降中，不需要做换机判断。`,
-        `Peripherals are judged by physical condition; this item has only been used for ${item.days_owned} days, so daily cost is still falling fast — no replacement signal here.`,
-      )
-    }
-
-    return copy(
-      lang,
-      '外设主要看体验和物理状态；没有双击、断连、漂移或失灵等问题时，日均成本高低不构成换机理由。',
-      'Peripherals are judged by experience and physical condition; without issues like double-clicking, disconnects, drift, or failure, daily cost is not a replacement signal.',
-    )
-  }
-
-  if (decisionFrame === 'record') {
-    return copy(
-      lang,
-      '这类资产没有可靠的换机窗口模型；页面只记录花费、持有天数和后续支出，不做换机建议。',
-      'No reliable upgrade window model for this asset type — the page just tracks spend, holding days, and later expenses.',
-    )
-  }
-
-  if (isSlowing) {
-    return copy(
-      lang,
-      `已经用回了约 ${recoveredValuePct}% 的价值；再持有 30 天每天只能多省约 ${formatDailyCost(thirtyDayDrop)} 元，边际收益不大了——换不换主要看体验值不值。`,
-      `You have recovered about ${recoveredValuePct}% of the value; holding 30 more days saves about ${formatDailyCost(thirtyDayDrop)}/day — marginal upside is small, so it's mostly an experience question now.`,
-    )
-  }
-
-  return copy(
-    lang,
-    `再持有 30 天，日均成本大约还能下降 ${formatDailyCost(thirtyDayDrop)} 元——继续持有仍有明显的经济收益，不急着做换机决定。`,
-    `Holding 30 more days still lowers daily cost by about ${formatDailyCost(thirtyDayDrop)}/day — meaningful economic upside remains, so there is no urgency to replace.`,
-  )
+  return expenseTotal > 0
+    ? copy(lang, '购入价 + 计入成本的后续支出 − 当前估值', 'Purchase + included expenses − current value')
+    : copy(lang, '购入价 − 当前估值', 'Purchase price − current value')
 }
 
 function purchaseInfoSummary(item: ItemWithStats, expenseTotal: number, lang: LangCode) {
@@ -979,56 +573,6 @@ function purchaseInfoSummary(item: ItemWithStats, expenseTotal: number, lang: La
     ? copy(lang, `后续支出 ${formatCNY(expenseTotal, 0)}`, `${formatCNY(expenseTotal, 0)} later expenses`)
     : copy(lang, '无后续支出', 'No later expenses')
   return `${channel} · ${formatDate(item.purchase_date)} · ${expenseText}`
-}
-
-function StatusPill({ verdict }: { verdict: DetailVerdict }) {
-  const Icon = verdict.tone === 'green' ? CheckCircle2 : verdict.tone === 'neutral' ? Package : AlertTriangle
-  return (
-    <span className={cn(
-      'inline-flex items-center gap-1 rounded-full border px-2 py-1 text-2xs font-semibold',
-      verdict.tone === 'green' && 'border-success-border text-success',
-      verdict.tone === 'yellow' && 'border-warn-border text-warn',
-      verdict.tone === 'red' && 'border-danger-border text-danger',
-      verdict.tone === 'neutral' && 'border-app-border text-muted',
-    )}>
-      <Icon className="h-3 w-3" />
-      {verdict.label}
-    </span>
-  )
-}
-
-function StatusHelp({
-  open,
-  explanation,
-  onToggle,
-  lang,
-}: {
-  open: boolean
-  explanation: string
-  onToggle: () => void
-  lang: LangCode
-}) {
-  return (
-    <span className="relative inline-flex">
-      <button
-        type="button"
-        aria-label={copy(lang, '查看判断依据', 'Show decision reason')}
-        aria-expanded={open}
-        onClick={onToggle}
-        className={cn(
-          'flex h-5 w-5 items-center justify-center rounded-full border border-app-border text-muted transition-colors',
-          'hover:border-border-strong hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
-        )}
-      >
-        <CircleHelp className="h-3.5 w-3.5" />
-      </button>
-      {open && (
-        <span className="absolute left-0 top-7 z-20 w-64 rounded-lg border border-app-border bg-surface px-3 py-2 text-xs leading-relaxed text-secondary shadow-xl shadow-overlay/10">
-          {explanation}
-        </span>
-      )}
-    </span>
-  )
 }
 
 function KeyMetric({
@@ -1049,199 +593,6 @@ function KeyMetric({
   )
 }
 
-function ReplacementSignalPanel({
-  item,
-  signals,
-  dynamicSalvage,
-  thirtyDayDrop,
-  recoveredValuePct,
-  decisionFrame,
-  currentValue,
-  onEditKeywords,
-  lang,
-}: {
-  item: ItemWithStats
-  signals: UpgradeSignals | null
-  dynamicSalvage: DynamicAnalysis | null
-  thirtyDayDrop: number
-  recoveredValuePct: number
-  decisionFrame: DecisionFrame
-  currentValue: number
-  onEditKeywords?: () => void
-  lang: LangCode
-}) {
-  const cost = costSignalCopy(item, dynamicSalvage, thirtyDayDrop, recoveredValuePct, decisionFrame, lang)
-  const experience = experienceSignalCopy(item, signals, currentValue, lang)
-
-  return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <InsightBlock
-          label={copy(lang, '成本走势', 'Cost trend')}
-          conclusion={cost.conclusion}
-          explanation={cost.explanation}
-          tone={cost.tone}
-        />
-        <InsightBlock
-          label={copy(lang, '使用体验', 'Use experience')}
-          conclusion={experience.conclusion}
-          explanation={experience.explanation}
-          tone={experience.tone}
-        />
-      </div>
-
-      {onEditKeywords && (
-        <div className="flex flex-col gap-2 rounded-lg border border-app-border bg-surface/40 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-muted">
-            {copy(
-              lang,
-              '设备分类影响参考区间和故障提示；识别不准可以调整关键词。',
-              'Device classification affects reference bands and fault hints. Adjust keywords if it looks wrong.',
-            )}
-          </p>
-          <Button variant="ghost" size="sm" onClick={onEditKeywords}>
-            <Settings2 className="h-3.5 w-3.5" />
-            {copy(lang, '调整分类', 'Tune')}
-          </Button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function costSignalCopy(
-  item: ItemWithStats,
-  dynamicSalvage: DynamicAnalysis | null,
-  thirtyDayDrop: number,
-  recoveredValuePct: number,
-  decisionFrame: DecisionFrame,
-  lang: LangCode,
-) {
-  if (decisionFrame === 'physical') {
-    if (item.days_owned <= 90) {
-      return {
-        tone: 'green' as DetailTone,
-        conclusion: copy(lang, '成本快速下降中', 'Falling fast'),
-        explanation: copy(
-          lang,
-          '越用越便宜的阶段——每天都在摊薄购入成本，不是换机信号。',
-          'Still in the steep part of the curve, getting cheaper every day. Not a replacement signal.',
-        ),
-      }
-    }
-
-    return {
-      tone: 'neutral' as DetailTone,
-      conclusion: copy(lang, '成本仅供参考', 'Cost for reference only'),
-      explanation: copy(
-        lang,
-        '外设用不用继续用，主要看体验和物理状态，不靠成本曲线来判断。',
-        'For peripherals, replacement depends on condition and experience, not the cost curve.',
-      ),
-    }
-  }
-
-  if (decisionFrame === 'record') {
-    return {
-      tone: 'neutral' as DetailTone,
-      conclusion: copy(lang, '记录花费即可', 'Track spend only'),
-      explanation: copy(
-        lang,
-        '这类资产没有可靠的换机窗口模型，日均成本只做参考记录。',
-        'No upgrade-window model applies to this asset type.',
-      ),
-    }
-  }
-
-  if (dynamicSalvage?.isFlattening || thirtyDayDrop < 0.2) {
-    return {
-      tone: 'yellow' as DetailTone,
-      conclusion: copy(lang, '曲线趋平，摊薄空间有限', 'Curve flattening'),
-      explanation: copy(
-        lang,
-        `已经用回约 ${recoveredValuePct}% 的价值；再撑 30 天每天只能多省约 ${formatDailyCost(thirtyDayDrop)} 元，继续等的经济收益不大了。`,
-        `You have recovered about ${recoveredValuePct}% of the value; holding 30 more days only saves about ${formatDailyCost(thirtyDayDrop)}/day — the economic upside is small now.`,
-      ),
-    }
-  }
-
-  return {
-    tone: 'green' as DetailTone,
-    conclusion: copy(lang, '成本仍在快速摊薄', 'Still getting cheaper'),
-    explanation: copy(
-      lang,
-      `已经用回约 ${recoveredValuePct}% 的价值，再撑 30 天每天还能省约 ${formatDailyCost(thirtyDayDrop)} 元——继续持有仍有明显经济收益。`,
-      `You have recovered about ${recoveredValuePct}% of the value; holding 30 more days still saves about ${formatDailyCost(thirtyDayDrop)}/day — meaningful upside remaining.`,
-    ),
-  }
-}
-
-function experienceSignalCopy(
-  item: ItemWithStats,
-  signals: UpgradeSignals | null,
-  currentValue: number,
-  lang: LangCode,
-) {
-  const faults = signals?.physicalFaults ?? []
-  if (faults.length > 0) {
-    return {
-      tone: 'red' as DetailTone,
-      conclusion: copy(lang, '出现了影响使用的故障', 'Usage fault detected'),
-      explanation: copy(
-        lang,
-        `记录里出现了 ${faults.slice(0, 2).map(fault => fault.keyword).join('、')}。影响主力使用的话，没必要再为了摊薄成本而将就。`,
-        `Records mention ${faults.slice(0, 2).map(fault => fault.keyword).join(', ')}. If it affects daily use, there is no reason to keep waiting for the cost to fall.`,
-      ),
-    }
-  }
-
-  if (signals?.latestRepair?.overResidual) {
-    return {
-      tone: 'red' as DetailTone,
-      conclusion: copy(lang, '维修费超过了当前估值', 'Repair exceeds current value'),
-      explanation: copy(
-        lang,
-        `最近一次计入成本的维修是 ${formatCNY(signals.latestRepair.amount, 0)}，已经超过当前估值 ${formatCNY(currentValue, 0)}。修不如换，从经济角度已经很清晰。`,
-        `The latest cost-bearing repair was ${formatCNY(signals.latestRepair.amount, 0)}, above the current value of ${formatCNY(currentValue, 0)}. The economics are clear.`,
-      ),
-    }
-  }
-
-  if (item.is_overdue || signals?.isOverService) {
-    return {
-      tone: 'yellow' as DetailTone,
-      conclusion: copy(lang, '超龄服役，留意状态', 'Over lifespan — watch condition'),
-      explanation: copy(
-        lang,
-        '超出了当初设定的使用年限，已经是赚到的时间了。体验还稳定就继续用；一旦影响主力使用，就该谢幕了。',
-        'It has outlived the planned lifespan — every day is a bonus now. Keep it while experience is stable; replace when it starts getting in the way.',
-      ),
-    }
-  }
-
-  if (signals?.latestRepair) {
-    return {
-      tone: 'yellow' as DetailTone,
-      conclusion: copy(lang, '出现过维修记录', 'Had a repair'),
-      explanation: copy(
-        lang,
-        `最近一次计入成本的维修是 ${formatCNY(signals.latestRepair.amount, 0)}。如果同类问题反复出现，维修风险比日均成本更值得优先考虑。`,
-        `The latest cost-bearing repair was ${formatCNY(signals.latestRepair.amount, 0)}. If the same issue recurs, repair risk should take priority over cost savings.`,
-      ),
-    }
-  }
-
-  return {
-    tone: 'green' as DetailTone,
-    conclusion: copy(lang, '状态良好', 'In good shape'),
-    explanation: copy(
-      lang,
-      '没有记在账上的维修负担。续航、性能和可靠性还在接受范围内，继续持有是最省的方案。',
-      'No cost-bearing repair pressure. If battery, speed, and reliability are still acceptable, holding on is the lowest-cost path.',
-    ),
-  }
-}
-
 function InsightBlock({
   label,
   conclusion,
@@ -1251,7 +602,7 @@ function InsightBlock({
   label: string
   conclusion: string
   explanation: string
-  tone: DetailTone
+  tone: 'green' | 'yellow' | 'red' | 'neutral'
 }) {
   return (
     <div className={cn(
@@ -1426,113 +777,6 @@ function ExpenseRow({
       </div>
     </div>
   )
-}
-
-function BenchmarkKeywordDialog({
-  open, draft, onOpenChange, onChange, onReset, onSave, t,
-}: {
-  open: boolean
-  draft: KeywordDraft
-  onOpenChange: (open: boolean) => void
-  onChange: (profile: CostBenchmarkProfile, value: string) => void
-  onReset: () => void
-  onSave: () => void
-  t: Translate
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{t('benchmark.keywordTitle')}</DialogTitle>
-        </DialogHeader>
-        <DialogBody className="space-y-4">
-          <p className="text-sm text-muted">{t('benchmark.keywordHint')}</p>
-          <div className="space-y-3">
-            <p className="text-xs font-medium text-muted uppercase tracking-widest">
-              {t('benchmark.keywordGroupMain')}
-            </p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {MAIN_DEVICE_PROFILES.map(profile => (
-                <div key={profile} className="space-y-1.5">
-                  <Label htmlFor={`benchmark-keywords-${profile}`}>
-                    {profileLabel(profile, t)}
-                  </Label>
-                  <Textarea
-                    id={`benchmark-keywords-${profile}`}
-                    value={draft[profile]}
-                    placeholder={t('benchmark.keywordPlaceholder')}
-                    rows={5}
-                    onChange={event => onChange(profile, event.target.value)}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="space-y-3">
-            <p className="text-xs font-medium text-warn/80 uppercase tracking-widest">
-              {t('benchmark.keywordGroupPeripheral')}
-            </p>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {PERIPHERAL_PROFILES.map(profile => (
-                <div key={profile} className="space-y-1.5">
-                  <Label htmlFor={`benchmark-keywords-${profile}`}>
-                    {profileLabel(profile, t)}
-                  </Label>
-                  <Textarea
-                    id={`benchmark-keywords-${profile}`}
-                    value={draft[profile]}
-                    placeholder={t('benchmark.keywordPlaceholder')}
-                    rows={5}
-                    onChange={event => onChange(profile, event.target.value)}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="rounded-lg border border-app-border bg-surface/50 p-3">
-            <p className="text-xs text-muted">{t('benchmark.keywordHelp')}</p>
-          </div>
-        </DialogBody>
-        <DialogFooter className="justify-between">
-          <Button variant="ghost" size="sm" onClick={onReset}>
-            {t('benchmark.keywordReset')}
-          </Button>
-          <div className="flex gap-2">
-            <DialogClose asChild>
-              <Button variant="ghost" size="sm">{t('dialog.cancel')}</Button>
-            </DialogClose>
-            <Button variant="accent" size="sm" onClick={onSave}>
-              {t('benchmark.keywordSave')}
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function profileLabel(profile: CostBenchmarkProfile, t: Translate) {
-  if (profile === 'smartphone') return t('benchmark.profile.smartphone')
-  if (profile === 'computer') return t('benchmark.profile.computer')
-  if (profile === 'entertainment') return t('benchmark.profile.entertainment')
-  if (profile === 'gamepad') return t('benchmark.profile.gamepad')
-  if (profile === 'mouse') return t('benchmark.profile.mouse')
-  if (profile === 'keyboard') return t('benchmark.profile.keyboard')
-  return t('benchmark.profile.wearable')
-}
-
-function keywordsToDraft(keywords: CostBenchmarkKeywords): KeywordDraft {
-  return COST_BENCHMARK_PROFILES.reduce((result, profile) => {
-    result[profile] = keywords[profile].join(', ')
-    return result
-  }, {} as KeywordDraft)
-}
-
-function parseKeywordDraft(value: string) {
-  return value
-    .split(/[\n,，、]+/)
-    .map(keyword => keyword.trim())
-    .filter(Boolean)
 }
 
 function expenseIcon(type: ExpenseType) {
