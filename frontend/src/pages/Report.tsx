@@ -4,7 +4,7 @@ import { ArrowLeft, Printer } from 'lucide-react'
 import { format } from 'date-fns'
 import { useDashboard } from '@/hooks/useItems'
 import { useLanguage } from '@/i18n'
-import { formatCNY, formatDailyCost } from '@/lib/calculations'
+import { formatCNY, formatDailyCost, resolveValue } from '@/lib/calculations'
 import { ItemWithStats, ItemStatus } from '@/types'
 import { BrandMark } from '@/components/layout/BrandMark'
 
@@ -119,9 +119,9 @@ export function Report() {
                         {formatCNY(item.expense_total ?? 0, 0)}
                       </td>
                       <td className="py-2 pr-3 font-mono text-secondary whitespace-nowrap">
-                        {item.status === 'sold' && item.sold_price != null
-                          ? formatCNY(item.sold_price, 0)
-                          : formatCNY(item.residual_value ?? 0, 0)}
+                        {resolveValue(item, item.days_owned).value == null
+                          ? '—'
+                          : formatCNY(resolveValue(item, item.days_owned).value!, 0)}
                       </td>
                       <td className="py-2 pr-3 font-mono text-secondary whitespace-nowrap">{item.days_owned}</td>
                       <td className="py-2 pr-3 font-mono text-secondary whitespace-nowrap">

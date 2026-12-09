@@ -10,7 +10,7 @@ import { convertFx, normalizeFxInput } from './fx.js'
 import { runMigrations } from './migrations.js'
 import { isUploadedImage, parseOrderImage, shutdownOcrWorker, warmOcrWorker } from './ocr.js'
 import { computeItemStats, generateCostTrend, todayDateOnly } from './stats.js'
-import { getRelationView, setParent, summarizePortfolio } from './relations.js'
+import { deleteItem, getRelationView, setParent, summarizePortfolio } from './relations.js'
 import {
   normalizeExpenseInput,
   normalizeItemInput,
@@ -206,14 +206,7 @@ app.put('/api/items/:id', async c => {
 })
 
 app.delete('/api/items/:id', async c => {
-  const result = await pool.query(
-    `UPDATE items
-     SET deleted_at = NOW()
-     WHERE id = $1 AND deleted_at IS NULL`,
-    [c.req.param('id')],
-  )
-
-  if (result.rowCount === 0) return c.json({ error: 'Item not found' }, 404)
+  if (!await deleteItem(c.req.param('id'))) return c.json({ error: 'Item not found' }, 404)
   return c.body(null, 204)
 })
 

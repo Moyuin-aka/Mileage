@@ -2,6 +2,7 @@ import * as React from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { ChevronDown, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { controlClassName } from './form-control'
 
 export const Select = SelectPrimitive.Root
 export const SelectGroup = SelectPrimitive.Group
@@ -14,13 +15,14 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-10 w-full items-center justify-between rounded-lg',
+      controlClassName,
+      'flex items-center justify-between gap-2 rounded-lg',
       'bg-surface-3/60 border border-border-strong px-3',
-      'text-base md:text-sm text-primary',
+      'text-primary',
       'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
       'disabled:opacity-50 disabled:pointer-events-none',
       'transition-colors duration-100',
-      '[&>span]:truncate',
+      '[&>span]:min-w-0 [&>span]:truncate [&>span]:text-left',
       className,
     )}
     {...props}

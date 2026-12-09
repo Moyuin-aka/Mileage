@@ -17,6 +17,7 @@ export default defineConfig({
     react(),
     !isTauriBuild && VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'Mileage · 资产追踪器',

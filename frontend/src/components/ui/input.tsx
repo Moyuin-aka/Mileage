@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { controlClassName, controlWidth } from './form-control'
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   prefix?: string
@@ -11,7 +12,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     if (prefix || suffix) {
       const affixPadding = getAffixPadding(prefix, suffix)
       return (
-        <div className="relative flex items-center">
+        <div className={cn(controlWidth, 'relative flex items-center')}>
           {prefix && (
             <span className="absolute left-3 text-sm text-muted pointer-events-none select-none">
               {prefix}
@@ -20,9 +21,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             className={cn(
-              'w-full rounded-lg bg-surface-3/60 border border-border-strong',
+              controlClassName,
+              'rounded-lg bg-surface-3/60 border border-border-strong',
               'text-primary placeholder:text-muted',
-              'text-base md:text-sm h-10',
               'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
               'transition-colors duration-100',
               affixPadding,
@@ -43,9 +44,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       <input
         ref={ref}
         className={cn(
-          'w-full rounded-lg bg-surface-3/60 border border-border-strong px-3',
+          controlClassName,
+          'rounded-lg bg-surface-3/60 border border-border-strong px-3',
           'text-primary placeholder:text-muted',
-          'text-base md:text-sm h-10',
           'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
           'transition-colors duration-100',
           className,
@@ -82,9 +83,10 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'w-full rounded-lg bg-surface-3/60 border border-border-strong px-3 py-2.5',
+      controlWidth,
+      'rounded-lg bg-surface-3/60 border border-border-strong px-3 py-2.5',
       'text-primary placeholder:text-muted',
-      'text-base md:text-sm resize-none',
+      'text-base sm:text-sm resize-none',
       'focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/60',
       'transition-colors duration-100',
       className,

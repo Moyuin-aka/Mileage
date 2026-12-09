@@ -6,7 +6,7 @@ import type { Item, ItemWithStats } from '../src/types.js'
 
 /**
  * Pure-logic coverage for asset relations. The database-backed behaviour
- * (transactions, locks, cascade safety) lives in integration.mjs; everything
+ * (transactions, locks, cascade safety) lives in relations.integration.test.ts; everything
  * that can be decided without a connection is tested here.
  */
 

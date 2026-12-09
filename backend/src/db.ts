@@ -12,6 +12,9 @@ import type {
 const { Pool, types } = pg
 
 types.setTypeParser(1700, value => Number.parseFloat(value))
+// PostgreSQL DATE is a calendar date, not a local-midnight instant. Parsing it
+// as Date and then calling toISOString() moves it back a day in UTC+ timezones.
+types.setTypeParser(1082, value => value)
 
 const DATABASE_URL = process.env.DATABASE_URL
 

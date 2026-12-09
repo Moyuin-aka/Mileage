@@ -148,15 +148,16 @@ export function useItemMutations(onSuccess?: () => void) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  async function run<T>(fn: () => Promise<T>): Promise<{ ok: true; data: T } | { ok: false }> {
     setSaving(true)
     setError(null)
     try {
       const result = await fn()
       onSuccess?.()
-      return result
+      return { ok: true, data: result }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Operation failed')
+      return { ok: false }
     } finally {
       setSaving(false)
     }
@@ -165,6 +166,7 @@ export function useItemMutations(onSuccess?: () => void) {
   return {
     saving,
     error,
+    clearError: () => setError(null),
     createItem: (data: ItemFormData) => run(() => api.createItem(data)),
     updateItem: (id: string, data: Partial<ItemFormData>) => run(() => api.updateItem(id, data)),
     deleteItem: (id: string) => run(() => api.deleteItem(id)),

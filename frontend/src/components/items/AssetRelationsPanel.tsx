@@ -59,7 +59,7 @@ export function AssetRelationsPanel({ item, onChanged }: AssetRelationsPanelProp
   // panel on every asset would be noise. The add button appears when the asset
   // could still take part in a setup.
   const canLinkChild = !parent
-  const canMoveToParent = !parent
+  const canMoveToParent = children.length === 0
 
   const searchCandidates = useCallback(async (mode: 'child' | 'parent', text: string) => {
     setSearching(true)
@@ -148,6 +148,19 @@ export function AssetRelationsPanel({ item, onChanged }: AssetRelationsPanelProp
   }
 
   const hasRelations = Boolean(parent) || children.length > 0
+  const picker = pickerOpen && (
+    <AssetPicker
+      title={pickerMode === 'child' ? t('relations.pickerChildTitle') : t('relations.pickerParentTitle')}
+      hint={pickerMode === 'child' ? t('relations.pickerChildHint') : t('relations.pickerParentHint')}
+      query={query}
+      candidates={candidates}
+      searching={searching}
+      busy={busy}
+      onQueryChange={setQuery}
+      onPick={candidate => (pickerMode === 'child' ? void linkChild(candidate) : void moveToParent(candidate))}
+      onClose={() => setPickerOpen(false)}
+    />
+  )
   if (!loading && !hasRelations) {
     return (
       <section className="rounded-xl border border-app-border bg-surface-2 p-5">
@@ -159,16 +172,27 @@ export function AssetRelationsPanel({ item, onChanged }: AssetRelationsPanelProp
             <h2 className="mt-1 font-serif text-sm text-primary">{t('relations.title')}</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted">{t('relations.emptyHint')}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => openPicker('child')}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-app-border bg-surface-3/60 px-2.5 py-1.5 text-xs text-secondary transition-colors hover:bg-surface-3 hover:text-primary"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t('relations.link')}
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openPicker('child')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-app-border bg-surface-3/60 px-2.5 py-1.5 text-xs text-secondary transition-colors hover:bg-surface-3 hover:text-primary"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t('relations.link')}
+            </button>
+            <button
+              type="button"
+              onClick={() => openPicker('parent')}
+              className="inline-flex items-center gap-1 rounded-md border border-app-border px-2.5 py-1.5 text-xs text-secondary"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              {t('relations.joinSetup')}
+            </button>
+          </div>
         </div>
         {error && <ErrorNote message={error} />}
+        {picker}
       </section>
     )
   }
@@ -270,23 +294,7 @@ export function AssetRelationsPanel({ item, onChanged }: AssetRelationsPanelProp
         <PortfolioSummaryGrid summary={summary} rootId={relations?.portfolio.root_id} currentId={item.id} />
       )}
 
-      {pickerOpen && (
-        <AssetPicker
-          title={pickerMode === 'child'
-            ? t('relations.pickerChildTitle')
-            : t('relations.pickerParentTitle')}
-          hint={pickerMode === 'child'
-            ? t('relations.pickerChildHint')
-            : t('relations.pickerParentHint')}
-          query={query}
-          candidates={candidates}
-          searching={searching}
-          busy={busy}
-          onQueryChange={setQuery}
-          onPick={candidate => (pickerMode === 'child' ? void linkChild(candidate) : void moveToParent(candidate))}
-          onClose={() => setPickerOpen(false)}
-        />
-      )}
+      {picker}
     </section>
   )
 }

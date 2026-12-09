@@ -129,16 +129,20 @@ export interface RelationView {
 export async function getRelationView(itemId: string): Promise<RelationView> {
   const [parentResult, childResult] = await Promise.all([
     pool.query<{ parent_item_id: string }>(
-      `SELECT parent_item_id
-       FROM asset_relations
-       WHERE child_item_id = $1 AND detached_at IS NULL`,
+      `SELECT r.parent_item_id
+       FROM asset_relations r
+       JOIN items parent ON parent.id = r.parent_item_id AND parent.deleted_at IS NULL
+       JOIN items child ON child.id = r.child_item_id AND child.deleted_at IS NULL
+       WHERE r.child_item_id = $1 AND r.detached_at IS NULL`,
       [itemId],
     ),
     pool.query<{ child_item_id: string }>(
-      `SELECT child_item_id
-       FROM asset_relations
-       WHERE parent_item_id = $1 AND detached_at IS NULL
-       ORDER BY created_at ASC`,
+      `SELECT r.child_item_id
+       FROM asset_relations r
+       JOIN items parent ON parent.id = r.parent_item_id AND parent.deleted_at IS NULL
+       JOIN items child ON child.id = r.child_item_id AND child.deleted_at IS NULL
+       WHERE r.parent_item_id = $1 AND r.detached_at IS NULL
+       ORDER BY r.created_at ASC`,
       [itemId],
     ),
   ])
@@ -146,6 +150,31 @@ export async function getRelationView(itemId: string): Promise<RelationView> {
   return {
     parent_id: parentResult.rows[0]?.parent_item_id ?? null,
     child_ids: childResult.rows.map(row => row.child_item_id),
+  }
+}
+
+/** Close links and soft-delete one asset atomically, without changing any ledger. */
+export async function deleteItem(itemId: string): Promise<boolean> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    if (!await lockItem(client, itemId)) {
+      await client.query('ROLLBACK')
+      return false
+    }
+    await client.query(
+      `UPDATE asset_relations SET detached_at = NOW()
+       WHERE (parent_item_id = $1 OR child_item_id = $1) AND detached_at IS NULL`,
+      [itemId],
+    )
+    await client.query('UPDATE items SET deleted_at = NOW() WHERE id = $1', [itemId])
+    await client.query('COMMIT')
+    return true
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
   }
 }
 

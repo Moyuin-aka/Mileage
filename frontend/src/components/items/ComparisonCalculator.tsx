@@ -5,11 +5,10 @@ import {
   calculateDynamicSalvageValue,
   formatCNY,
   formatDailyCost,
-} from '@/lib/calculations'
-import {
-  inferSalvageProfile,
+  resolveValue,
+  getAnnualDepreciationRate,
   SALVAGE_PROFILE_RATES,
-} from '@/lib/dynamicSalvage'
+} from '@/lib/calculations'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -34,18 +33,16 @@ const HORIZON_YEARS = 2
 export function ComparisonCalculator({ item }: ComparisonCalculatorProps) {
   const { lang } = useLanguage()
   const [newPrice, setNewPrice] = useState('')
+  const [newRate, setNewRate] = useState(String(SALVAGE_PROFILE_RATES.steady * 100))
   const [dispositionMode, setDispositionMode] = useState<DispositionMode>('sell')
 
   const newPriceNum = parseNonNegative(newPrice)
-  const currentSalvageProfile = item.salvage_profile ?? inferSalvageProfile(item)
-  const currentSalvageRate =
-    item.annual_depreciation_rate ?? SALVAGE_PROFILE_RATES[currentSalvageProfile]
-  const currentModelValue = calculateDynamicSalvageValue(
-    item.purchase_price,
-    item.days_owned,
-    currentSalvageRate,
-  )
-  const currentValue = Math.max(0, item.residual_value ?? currentModelValue)
+  const currentSalvageRate = getAnnualDepreciationRate(item)
+  const currentValue = resolveValue(item, item.days_owned).value ?? 0
+  const newRatePercent = Number.parseFloat(newRate)
+  const hasValidRate = Number.isFinite(newRatePercent) && newRatePercent >= 0 && newRatePercent <= 95
+  const newAnnualRate = hasValidRate ? newRatePercent / 100 : SALVAGE_PROFILE_RATES.steady
+  const canCompare = newPriceNum > 0 && hasValidRate
   const currentValueAfterHorizon = calculateDynamicSalvageValue(
     currentValue,
     HORIZON_DAYS,
@@ -53,12 +50,12 @@ export function ComparisonCalculator({ item }: ComparisonCalculatorProps) {
   )
   const continueTotalCost = Math.max(0, currentValue - currentValueAfterHorizon)
 
-  const newValueAfterHorizon = newPriceNum > 0
-    ? calculateDynamicSalvageValue(newPriceNum, HORIZON_DAYS, currentSalvageRate)
+  const newValueAfterHorizon = canCompare
+    ? calculateDynamicSalvageValue(newPriceNum, HORIZON_DAYS, newAnnualRate)
     : 0
   const newExperienceCost = Math.max(0, newPriceNum - newValueAfterHorizon)
   const keptOldCost = dispositionMode === 'keep' ? continueTotalCost : 0
-  const replaceTotalCost = newPriceNum > 0
+  const replaceTotalCost = canCompare
     ? newExperienceCost + keptOldCost
     : null
   const experienceDelta = replaceTotalCost == null
@@ -67,6 +64,12 @@ export function ComparisonCalculator({ item }: ComparisonCalculatorProps) {
 
   return (
     <div className="space-y-4">
+      <p className="text-xs leading-relaxed text-muted">
+        {copy(lang,
+          `情景估算：旧设备年折旧 ${(currentSalvageRate * 100).toFixed(0)}%，未来两年不含新增维修等费用。结果用于比较成本，不自动判断是否该换新。`,
+          `Scenario estimate: ${(currentSalvageRate * 100).toFixed(0)}% annual depreciation for the old device, excluding future repairs. Compare costs against your actual needs.`,
+        )}
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="new-price">{copy(lang, '新设备价格', 'New device price')}</Label>
@@ -78,6 +81,18 @@ export function ComparisonCalculator({ item }: ComparisonCalculatorProps) {
             prefix="¥"
             value={newPrice}
             onChange={event => setNewPrice(event.target.value)}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="new-rate">{copy(lang, '新设备假设年折旧率（%）', 'New device assumed annual depreciation (%)')}</Label>
+          <Input
+            id="new-rate"
+            type="number"
+            min={0}
+            max={95}
+            value={newRate}
+            onChange={event => setNewRate(event.target.value)}
           />
         </div>
 
@@ -155,7 +170,9 @@ export function ComparisonCalculator({ item }: ComparisonCalculatorProps) {
         {experienceDelta == null ? (
           <>
             <p className="mt-2 text-sm font-semibold text-primary">
-              {copy(lang, '输入新设备价格后计算', 'Enter a price to calculate')}
+              {hasValidRate
+                ? copy(lang, '输入新设备价格后计算', 'Enter a price to calculate')
+                : copy(lang, '请填写 0–95% 的假设年折旧率', 'Enter an assumed annual depreciation rate from 0–95%')}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               {copy(

@@ -49,14 +49,14 @@ export function AssetPicker({
         </div>
 
         <div className="border-b border-app-border px-4 py-2.5">
-          <div className="flex items-center gap-2 rounded-md border border-app-border bg-surface px-2.5 py-1.5">
+          <div className="box-border flex h-11 min-w-0 max-w-full items-center gap-2 rounded-md border border-app-border bg-surface px-2.5 sm:h-10">
             <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
             <input
               autoFocus
               value={query}
               onChange={e => onQueryChange(e.target.value)}
               placeholder={t('relations.searchPlaceholder')}
-              className="min-w-0 flex-1 bg-transparent text-sm text-primary outline-none placeholder:text-muted"
+              className="box-border h-full min-w-0 max-w-full flex-1 bg-transparent text-base text-primary outline-none placeholder:text-muted md:text-sm"
             />
             {searching && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted" />}
           </div>
