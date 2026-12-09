@@ -2028,7 +2028,7 @@ dependencies = [
 
 [[package]]
 name = "mileage"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "serde_json",
  "tauri",
